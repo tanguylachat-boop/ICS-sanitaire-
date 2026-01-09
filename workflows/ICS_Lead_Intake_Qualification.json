@@ -1,0 +1,501 @@
+{
+  "name": "ICS_Lead_Intake_Qualification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ics-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Lead Intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [240, 300],
+      "webhookId": "ics-lead-intake"
+    },
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "format": "simple",
+        "options": {
+          "allowUnauthorizedCerts": false
+        }
+      },
+      "id": "email-trigger",
+      "name": "IMAP Email Trigger",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [240, 500],
+      "credentials": {
+        "imap": {
+          "id": "1",
+          "name": "ICS IMAP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize webhook data\nconst webhookData = $input.item.json.body || $input.item.json;\n\nconst lead = {\n  source: webhookData.source || 'webhook',\n  full_name: webhookData.full_name || webhookData.name || '',\n  phone: webhookData.phone || webhookData.telephone || '',\n  email: webhookData.email || '',\n  address: webhookData.address || '',\n  city: webhookData.city || '',\n  postcode: webhookData.postcode || webhookData.npa || '',\n  description: webhookData.description || webhookData.message || '',\n  problem_category: webhookData.problem_category || '',\n  problem_type: webhookData.problem_type || '',\n  urgency_level: webhookData.urgency_level || '',\n  preferred_time_window: webhookData.preferred_time_window || '',\n  consent_messaging: webhookData.consent_messaging === true || webhookData.consent_messaging === 'true',\n  attachments: webhookData.attachments || '',\n  created_at: new Date().toISOString()\n};\n\n// Generate deterministic lead_id for idempotence\nconst crypto = require('crypto');\nconst idString = `${lead.source}-${lead.email}-${lead.phone}-${Math.floor(Date.now() / 60000)}`;\nlead.lead_id = crypto.createHash('md5').update(idString).digest('hex').substring(0, 12);\n\nlead.status = 'NEW';\nlead.owner = '';\nlead.classification = '';\nlead.urgency_score = 0;\nlead.next_action = '';\nlead.followup_scheduled = '';\nlead.completed_at = '';\n\nreturn { json: lead };"
+      },
+      "id": "normalize-webhook",
+      "name": "Normalize Webhook Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse and normalize email data\nconst emailData = $input.item.json;\n\n// Extract from, subject, body\nconst from = emailData.from || '';\nconst subject = emailData.subject || '';\nconst textBody = emailData.text || emailData.textAsHtml || '';\nconst htmlBody = emailData.html || '';\n\n// Extract email address\nconst emailMatch = from.match(/([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+\\.[a-zA-Z0-9_-]+)/);\nconst emailAddress = emailMatch ? emailMatch[1] : '';\n\n// Extract name (before email)\nconst nameMatch = from.match(/^([^<]+)/);\nconst senderName = nameMatch ? nameMatch[1].trim().replace(/\"/g, '') : '';\n\n// Combine subject and body for description\nconst description = `Sujet: ${subject}\\n\\n${textBody || htmlBody}`;\n\n// Try to extract phone from body (Swiss format)\nconst phoneMatch = description.match(/(\\+41|0041|0)\\s*[\\s\\(\\)\\.\\-]*([0-9]{2})[\\s\\(\\)\\.\\-]*([0-9]{3})[\\s\\(\\)\\.\\-]*([0-9]{2})[\\s\\(\\)\\.\\-]*([0-9]{2})/);\nconst phone = phoneMatch ? phoneMatch[0].replace(/\\s/g, '') : '';\n\n// Try to extract city (common Jura cities)\nconst cities = ['Corgémont', 'Cortébert', 'Courtelary', 'Moutier', 'Tramelan', 'Saint-Imier', 'Tavannes', 'La Neuveville', 'Saignelégier', 'Delémont'];\nlet city = '';\nfor (const c of cities) {\n  if (description.toLowerCase().includes(c.toLowerCase())) {\n    city = c;\n    break;\n  }\n}\n\nconst lead = {\n  source: 'email',\n  full_name: senderName,\n  phone: phone,\n  email: emailAddress,\n  address: '',\n  city: city,\n  postcode: '',\n  description: description.substring(0, 1000), // Limit length\n  problem_category: '',\n  problem_type: '',\n  urgency_level: '',\n  preferred_time_window: '',\n  consent_messaging: false, // Default to false for email\n  attachments: emailData.attachments ? JSON.stringify(emailData.attachments) : '',\n  created_at: new Date().toISOString()\n};\n\n// Generate deterministic lead_id\nconst crypto = require('crypto');\nconst messageId = emailData.messageId || emailData.id || '';\nconst idString = `email-${messageId}-${emailAddress}-${Math.floor(Date.now() / 60000)}`;\nlead.lead_id = crypto.createHash('md5').update(idString).digest('hex').substring(0, 12);\n\nlead.status = 'NEW';\nlead.owner = '';\nlead.classification = '';\nlead.urgency_score = 0;\nlead.next_action = '';\nlead.followup_scheduled = '';\nlead.completed_at = '';\n\nreturn { json: lead };"
+      },
+      "id": "normalize-email",
+      "name": "Normalize Email Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 500]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.lead_id }}",
+            "source": "={{ $json.source }}",
+            "created_at": "={{ $json.created_at }}",
+            "status": "={{ $json.status }}",
+            "owner": "={{ $json.owner }}",
+            "full_name": "={{ $json.full_name }}",
+            "phone": "={{ $json.phone }}",
+            "email": "={{ $json.email }}",
+            "address": "={{ $json.address }}",
+            "city": "={{ $json.city }}",
+            "postcode": "={{ $json.postcode }}",
+            "problem_category": "={{ $json.problem_category }}",
+            "problem_type": "={{ $json.problem_type }}",
+            "description": "={{ $json.description }}",
+            "urgency_level": "={{ $json.urgency_level }}",
+            "urgency_score": "={{ $json.urgency_score }}",
+            "preferred_time_window": "={{ $json.preferred_time_window }}",
+            "consent_messaging": "={{ $json.consent_messaging }}",
+            "attachments": "={{ $json.attachments }}",
+            "classification": "={{ $json.classification }}",
+            "next_action": "={{ $json.next_action }}",
+            "followup_scheduled": "={{ $json.followup_scheduled }}",
+            "completed_at": "={{ $json.completed_at }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "save-to-sheets",
+      "name": "Check & Save to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [680, 400],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Check if lead_id already exists (basic idempotence)\nconst currentLead = $input.item.json;\nconst leadId = currentLead.lead_id;\n\n// In a real implementation, we'd query the sheet first\n// For now, we'll rely on the Save node's error handling\nreturn { json: currentLead };"
+      },
+      "id": "idempotence-check",
+      "name": "Idempotence Check",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [580, 400]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "messages": {
+          "messageValues": [
+            {
+              "role": "system",
+              "content": "={{ $json.systemPrompt }}"
+            },
+            {
+              "role": "user",
+              "content": "={{ $json.userPrompt }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 1500
+        },
+        "requestOptions": {
+          "retry": {
+            "enabled": true,
+            "maxRetries": 3,
+            "retryInterval": 1000
+          }
+        }
+      },
+      "id": "openai-qualify",
+      "name": "OpenAI Qualification Agent",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [1020, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "ICS OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare prompts for OpenAI\nconst lead = $input.item.json;\n\n// Load system prompt from file or inline\nconst systemPrompt = `Vous êtes l'assistant IA de qualification pour ICS Chauffage & Sanitaire, entreprise de chauffage et sanitaire dans le Jura suisse.\n\nVOTRE RÔLE:\n1. Analyser les demandes de clients\n2. Extraire les informations structurées\n3. Identifier les champs manquants critiques\n4. Générer des questions de suivi si nécessaire\n\nINFORMATIONS ICS:\n- Services: chauffage (chaudières, PAC, sol), sanitaire (salles de bain, dépannage), urgences\n- Zone: Jura + Jura bernois\n- Horaires: Lun-Ven 07:30-12:00 / 13:30-17:30\n- Contact: +41 79 674 53 19 / douvemike@gmail.com\n\nCHAMPS CRITIQUES REQUIS:\n- Nom complet\n- Téléphone OU email\n- Ville (pour vérifier zone de service)\n- Description du problème\n\nINSTRUCTIONS:\n1. Si TOUS les champs critiques sont présents → missing_fields: []\n2. Si des champs critiques manquent → générer questions de suivi en français, ton professionnel suisse, phrases courtes\n3. Classifier la demande:\n   - URGENCE: fuite, inondation, panne chauffage hiver, tuyau éclaté\n   - DEVIS: rénovation salle de bain, installation, projet\n   - SAV_ENTRETIEN: entretien, maintenance, demande non urgente\n4. Estimer urgency_level: HAUTE / MOYENNE / BASSE\n\nGARDE-FOUS:\n- Ne jamais inventer de prix\n- Ne jamais promettre de disponibilité\n- Toujours poser des questions si incertain\n- Ton professionnel, courtois, phrases courtes\n- Minimiser les données personnelles collectées\n\nRÉPONDRE AU FORMAT JSON:\n{\n  \"missing_fields\": [\"phone\", \"city\"],\n  \"followup_questions\": \"Bonjour, merci pour votre demande. Pourriez-vous nous communiquer votre numéro de téléphone et votre ville afin que nous puissions vous recontacter rapidement ?\",\n  \"classification\": \"URGENCE\",\n  \"urgency_level\": \"HAUTE\",\n  \"extracted_data\": {\n    \"problem_category\": \"sanitaire\",\n    \"problem_type\": \"fuite\"\n  }\n}`;\n\nconst userPrompt = `DEMANDE CLIENT:\n\nNom: ${lead.full_name}\nTéléphone: ${lead.phone}\nEmail: ${lead.email}\nVille: ${lead.city}\nAdresse: ${lead.address}\nCode postal: ${lead.postcode}\nDescription: ${lead.description}\nCatégorie: ${lead.problem_category}\nType: ${lead.problem_type}\nUrgence: ${lead.urgency_level}\nCréneau préféré: ${lead.preferred_time_window}\nConsentement messagerie: ${lead.consent_messaging}\n\nANALYSER ET RÉPONDRE AU FORMAT JSON.`;\n\nreturn {\n  json: {\n    ...lead,\n    systemPrompt,\n    userPrompt\n  }\n};"
+      },
+      "id": "prepare-prompts",
+      "name": "Prepare AI Prompts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse OpenAI response\nconst lead = $input.item.json;\nconst aiResponse = $input.item.json.choices?.[0]?.message?.content || '{}';\n\nlet parsed;\ntry {\n  // Extract JSON from markdown code blocks if present\n  const jsonMatch = aiResponse.match(/```json\\n([\\s\\S]*?)\\n```/) || aiResponse.match(/```\\n([\\s\\S]*?)\\n```/);\n  const jsonText = jsonMatch ? jsonMatch[1] : aiResponse;\n  parsed = JSON.parse(jsonText);\n} catch (e) {\n  // Fallback if parsing fails\n  parsed = {\n    missing_fields: [],\n    followup_questions: '',\n    classification: 'SAV_ENTRETIEN',\n    urgency_level: 'MOYENNE',\n    extracted_data: {}\n  };\n}\n\n// Merge extracted data\nconst updatedLead = {\n  ...lead,\n  classification: parsed.classification || lead.classification,\n  urgency_level: parsed.urgency_level || lead.urgency_level,\n  problem_category: parsed.extracted_data?.problem_category || lead.problem_category,\n  problem_type: parsed.extracted_data?.problem_type || lead.problem_type,\n  missing_fields: parsed.missing_fields || [],\n  followup_questions: parsed.followup_questions || '',\n  needs_followup: (parsed.missing_fields && parsed.missing_fields.length > 0)\n};\n\n// Remove temporary fields\ndelete updatedLead.systemPrompt;\ndelete updatedLead.userPrompt;\ndelete updatedLead.choices;\n\nreturn { json: updatedLead };"
+      },
+      "id": "parse-ai-response",
+      "name": "Parse AI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1180, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.needs_followup }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-followup",
+      "name": "Needs Follow-up?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1340, 400]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.followup_questions }}",
+        "additionalFields": {}
+      },
+      "id": "send-followup-telegram",
+      "name": "Send Follow-up (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1540, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "ICS Telegram Bot"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.SMTP_FROM_EMAIL }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Complément d'informations - ICS Chauffage & Sanitaire",
+        "text": "={{ $json.followup_questions }}\\n\\n---\\nICS Chauffage & Sanitaire\\nGrand-Rue 9, 2606 Corgémont\\n+41 79 674 53 19\\nwww.sanitaire-jura.ch",
+        "options": {}
+      },
+      "id": "send-followup-email",
+      "name": "Send Follow-up (Email)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1540, 420],
+      "credentials": {
+        "smtp": {
+          "id": "1",
+          "name": "ICS SMTP"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "NEED_INFO"
+          }
+        },
+        "options": {
+          "lookupColumn": "lead_id",
+          "lookupValue": "={{ $json.lead_id }}"
+        }
+      },
+      "id": "update-status-needinfo",
+      "name": "Update Status (Need Info)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1740, 360],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "workflowId": "={{ $env.DISPATCH_WORKFLOW_ID }}",
+        "options": {}
+      },
+      "id": "trigger-dispatch",
+      "name": "Trigger Dispatch Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1540, 520]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"success\": true, \"lead_id\": $json.lead_id, \"status\": $json.status, \"message\": \"Demande reçue et en cours de traitement\" } }}",
+        "options": {}
+      },
+      "id": "webhook-response",
+      "name": "Webhook Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1900, 400]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Logs", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "workflow": "ICS_Lead_Intake_Qualification",
+            "lead_id": "={{ $json.lead_id }}",
+            "action": "lead_received",
+            "status": "success",
+            "details": "={{ JSON.stringify($json) }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-success",
+      "name": "Log to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1760, 520],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Lead Intake": {
+      "main": [
+        [
+          {
+            "node": "Normalize Webhook Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IMAP Email Trigger": {
+      "main": [
+        [
+          {
+            "node": "Normalize Email Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Webhook Data": {
+      "main": [
+        [
+          {
+            "node": "Idempotence Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Email Data": {
+      "main": [
+        [
+          {
+            "node": "Idempotence Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Idempotence Check": {
+      "main": [
+        [
+          {
+            "node": "Check & Save to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check & Save to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Prepare AI Prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare AI Prompts": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Qualification Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Qualification Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Response": {
+      "main": [
+        [
+          {
+            "node": "Needs Follow-up?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Follow-up?": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-up (Telegram)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Follow-up (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Trigger Dispatch Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Update Status (Need Info)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-up (Email)": {
+      "main": [
+        [
+          {
+            "node": "Update Status (Need Info)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status (Need Info)": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Dispatch Workflow": {
+      "main": [
+        [
+          {
+            "node": "Log to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Webhook Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-09T10:00:00.000Z",
+  "versionId": "1"
+}

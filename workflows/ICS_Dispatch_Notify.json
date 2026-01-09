@@ -1,0 +1,276 @@
+{
+  "name": "ICS_Dispatch_Notify",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "workflow-trigger",
+      "name": "When Called by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compute urgency score based on classification and keywords\nconst lead = $input.item.json;\n\nlet urgencyScore = 0;\nconst description = (lead.description || '').toLowerCase();\nconst classification = lead.classification || '';\nconst urgencyLevel = lead.urgency_level || '';\n\n// Base score from classification\nif (classification === 'URGENCE') {\n  urgencyScore += 7;\n} else if (classification === 'DEVIS') {\n  urgencyScore += 3;\n} else if (classification === 'SAV_ENTRETIEN') {\n  urgencyScore += 2;\n}\n\n// Boost from urgency keywords (French)\nconst urgentKeywords = [\n  'urgent', 'urgence', 'fuite', 'inondation', 'eau', 'dégât',\n  'panne', 'plus de chauffage', 'tuyau éclaté', 'burst', 'leak',\n  'flooding', 'emergency', 'immédiat', 'rapidement', 'vite'\n];\n\nfor (const keyword of urgentKeywords) {\n  if (description.includes(keyword)) {\n    urgencyScore += 1;\n  }\n}\n\n// Winter heating priority (November-March)\nconst month = new Date().getMonth() + 1;\nif ((month >= 11 || month <= 3) && (description.includes('chauffage') || description.includes('heating'))) {\n  urgencyScore += 2;\n}\n\n// Cap at 10\nurgencyScore = Math.min(urgencyScore, 10);\n\n// Determine urgency emoji\nlet urgencyEmoji = '🟢';\nif (urgencyScore >= 8) urgencyEmoji = '🔴';\nelse if (urgencyScore >= 5) urgencyEmoji = '🟠';\nelse if (urgencyScore >= 3) urgencyEmoji = '🟡';\n\nreturn {\n  json: {\n    ...lead,\n    urgency_score: urgencyScore,\n    urgency_emoji: urgencyEmoji\n  }\n};"
+      },
+      "id": "compute-urgency",
+      "name": "Compute Urgency Score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Generate human-readable summary for owner\nconst lead = $input.item.json;\n\nconst classification = lead.classification || 'Non classifié';\nconst urgencyScore = lead.urgency_score || 0;\nconst urgencyEmoji = lead.urgency_emoji || '⚪';\n\n// Determine recommended action\nlet recommendedAction = '';\nif (classification === 'URGENCE') {\n  recommendedAction = '🚨 APPELER LE CLIENT IMMÉDIATEMENT';\n} else if (classification === 'DEVIS') {\n  recommendedAction = '📋 Préparer un devis / demander photos';\n} else {\n  recommendedAction = '📞 Recontacter dans les 24h';\n}\n\n// Check missing info\nconst missingInfo = [];\nif (!lead.phone) missingInfo.push('téléphone');\nif (!lead.email && !lead.phone) missingInfo.push('contact');\nif (!lead.city) missingInfo.push('ville');\nif (!lead.address && classification !== 'DEVIS') missingInfo.push('adresse');\n\nconst missingText = missingInfo.length > 0 \n  ? `\\n⚠️ INFO MANQUANTE: ${missingInfo.join(', ')}` \n  : '';\n\n// Format summary\nconst summary = `${urgencyEmoji} NOUVELLE DEMANDE - ICS\\n\\n` +\n  `📋 Classification: ${classification}\\n` +\n  `🎯 Score urgence: ${urgencyScore}/10\\n` +\n  `\\n👤 CLIENT:\\n` +\n  `Nom: ${lead.full_name || 'Non fourni'}\\n` +\n  `Tél: ${lead.phone || 'Non fourni'}\\n` +\n  `Email: ${lead.email || 'Non fourni'}\\n` +\n  `Ville: ${lead.city || 'Non fourni'}\\n` +\n  `Adresse: ${lead.address || 'Non fourni'}\\n` +\n  `\\n📝 DESCRIPTION:\\n${(lead.description || 'Aucune description').substring(0, 300)}\\n` +\n  `\\n⏰ Créneau préféré: ${lead.preferred_time_window || 'Non spécifié'}\\n` +\n  `${missingText}\\n` +\n  `\\n✅ ACTION RECOMMANDÉE:\\n${recommendedAction}\\n` +\n  `\\n🔗 Lead ID: ${lead.lead_id}\\n` +\n  `📥 Source: ${lead.source}`;\n\nreturn {\n  json: {\n    ...lead,\n    summary_text: summary,\n    recommended_action: recommendedAction\n  }\n};"
+      },
+      "id": "generate-summary",
+      "name": "Generate Human Summary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 400]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.summary_text }}",
+        "additionalFields": {
+          "disable_notification": false,
+          "parse_mode": "HTML"
+        }
+      },
+      "id": "notify-telegram",
+      "name": "Notify Owner (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [840, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "ICS Telegram Bot"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.SMTP_FROM_EMAIL }}",
+        "toEmail": "={{ $env.ICS_EMAIL }}",
+        "subject": "={{ $json.urgency_emoji }} Nouvelle demande ICS - {{ $json.classification }} ({{ $json.urgency_score }}/10)",
+        "text": "={{ $json.summary_text }}",
+        "options": {}
+      },
+      "id": "notify-email",
+      "name": "Notify Owner (Email)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [840, 500],
+      "credentials": {
+        "smtp": {
+          "id": "1",
+          "name": "ICS SMTP"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "DISPATCHED",
+            "urgency_score": "={{ $json.urgency_score }}",
+            "next_action": "={{ $json.recommended_action }}",
+            "classification": "={{ $json.classification }}"
+          }
+        },
+        "options": {
+          "lookupColumn": "lead_id",
+          "lookupValue": "={{ $json.lead_id }}"
+        }
+      },
+      "id": "update-status",
+      "name": "Update Lead Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1040, 400],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.classification }}",
+              "operation": "equals",
+              "value2": "DEVIS"
+            }
+          ]
+        }
+      },
+      "id": "check-if-quote",
+      "name": "Is Quote Request?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1240, 400]
+    },
+    {
+      "parameters": {
+        "workflowId": "={{ $env.QUOTE_WORKFLOW_ID }}",
+        "options": {}
+      },
+      "id": "trigger-quote",
+      "name": "Trigger Quote Workflow",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1,
+      "position": [1440, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Logs", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "workflow": "ICS_Dispatch_Notify",
+            "lead_id": "={{ $json.lead_id }}",
+            "action": "dispatched",
+            "status": "success",
+            "details": "={{ 'Urgency: ' + $json.urgency_score + ', Classification: ' + $json.classification }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-dispatch",
+      "name": "Log Dispatch",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1440, 500],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When Called by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Compute Urgency Score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Urgency Score": {
+      "main": [
+        [
+          {
+            "node": "Generate Human Summary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Human Summary": {
+      "main": [
+        [
+          {
+            "node": "Notify Owner (Telegram)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Owner (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Owner (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Update Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Owner (Email)": {
+      "main": [
+        [
+          {
+            "node": "Update Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Lead Status": {
+      "main": [
+        [
+          {
+            "node": "Is Quote Request?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Quote Request?": {
+      "main": [
+        [
+          {
+            "node": "Trigger Quote Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Trigger Quote Workflow": {
+      "main": [
+        [
+          {
+            "node": "Log Dispatch",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-09T10:00:00.000Z",
+  "versionId": "1"
+}

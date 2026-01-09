@@ -1,0 +1,545 @@
+{
+  "name": "ICS_Quote_Assistant_Followups",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "workflow-trigger",
+      "name": "When Called by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "messages": {
+          "messageValues": [
+            {
+              "role": "system",
+              "content": "={{ $json.systemPrompt }}"
+            },
+            {
+              "role": "user",
+              "content": "={{ $json.userPrompt }}"
+            }
+          ]
+        },
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 1000
+        }
+      },
+      "id": "openai-quote",
+      "name": "OpenAI Quote Agent",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1,
+      "position": [620, 400],
+      "credentials": {
+        "openAiApi": {
+          "id": "1",
+          "name": "ICS OpenAI"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare prompts for quote assistant\nconst lead = $input.item.json;\n\nconst systemPrompt = `Vous êtes l'assistant devis pour ICS Chauffage & Sanitaire.\n\nVOTRE RÔLE:\n1. Demander les informations manquantes pour établir un devis\n2. Générer un résumé pré-devis (SANS PRIX)\n3. Être professionnel, courtois, concis\n\nINFOS ICS:\n- Services: chauffage (chaudières, PAC, sol), sanitaire (salles de bain, installations)\n- Zone: Jura + Jura bernois\n- Marques: Geberit, JRG, GF, Nussbaum, Hoval, Daikin\n- Devis gratuits\n\nINFOS NÉCESSAIRES POUR DEVIS:\n- Salle de bain: dimensions, photos actuelles, équipements souhaités, budget indicatif\n- Installation chauffage: surface habitable, type bâtiment, isolation, énergie actuelle\n- Dépannage: photos du problème, marque/modèle équipement\n\nGARDE-FOUS:\n❌ NE JAMAIS inventer ou donner de prix\n❌ NE JAMAIS promettre de disponibilité\n✅ TOUJOURS dire \"un technicien devra passer pour établir un devis précis\"\n✅ TOUJOURS demander des photos si pertinent\n✅ Ton professionnel suisse, phrases courtes\n\nRÉPONDRE AU FORMAT JSON:\n{\n  \"quote_request_message\": \"Message à envoyer au client pour demander infos/photos\",\n  \"pre_quote_summary\": \"Résumé de ce qui sera fait (SANS PRIX) - pour usage interne\",\n  \"missing_info\": [\"photos\", \"dimensions\", \"accès\"]\n}`;\n\nconst userPrompt = `CLIENT:\nNom: ${lead.full_name}\nDescription: ${lead.description}\nVille: ${lead.city}\nCréneau préféré: ${lead.preferred_time_window || 'Non spécifié'}\n\nGÉNÉRER:\n1. Message pour demander infos/photos nécessaires\n2. Résumé pré-devis (usage interne, SANS PRIX)\n3. Liste des infos manquantes\n\nRÉPONDRE EN JSON.`;\n\nreturn {\n  json: {\n    ...lead,\n    systemPrompt,\n    userPrompt\n  }\n};"
+      },
+      "id": "prepare-quote-prompts",
+      "name": "Prepare Quote Prompts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse OpenAI response for quote request\nconst lead = $input.item.json;\nconst aiResponse = $input.item.json.choices?.[0]?.message?.content || '{}';\n\nlet parsed;\ntry {\n  const jsonMatch = aiResponse.match(/```json\\n([\\s\\S]*?)\\n```/) || aiResponse.match(/```\\n([\\s\\S]*?)\\n```/);\n  const jsonText = jsonMatch ? jsonMatch[1] : aiResponse;\n  parsed = JSON.parse(jsonText);\n} catch (e) {\n  parsed = {\n    quote_request_message: 'Bonjour, merci pour votre demande de devis. Pourriez-vous nous envoyer quelques photos et préciser vos attentes ? Cela nous permettra de vous établir un devis précis.',\n    pre_quote_summary: 'Demande de devis - informations à compléter',\n    missing_info: ['photos', 'détails']\n  };\n}\n\nconst fullMessage = `${parsed.quote_request_message}\\n\\n` +\n  `Vous pouvez nous répondre par email (${process.env.ICS_EMAIL}) ou WhatsApp (${process.env.ICS_PHONE}).\\n\\n` +\n  `Cordialement,\\n` +\n  `ICS Chauffage & Sanitaire\\n` +\n  `${process.env.ICS_PHONE}\\n` +\n  `${process.env.ICS_WEBSITE}`;\n\nreturn {\n  json: {\n    ...lead,\n    quote_request_message: fullMessage,\n    pre_quote_summary: parsed.pre_quote_summary,\n    missing_info: parsed.missing_info || []\n  }\n};"
+      },
+      "id": "parse-quote-response",
+      "name": "Parse Quote Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [800, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.consent_messaging }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "check-consent",
+      "name": "Has Messaging Consent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [980, 400]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.phone }}",
+        "text": "={{ $json.quote_request_message }}",
+        "additionalFields": {}
+      },
+      "id": "send-quote-telegram",
+      "name": "Send Quote Request (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1180, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "ICS Telegram Bot"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.SMTP_FROM_EMAIL }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Demande de devis - ICS Chauffage & Sanitaire",
+        "text": "={{ $json.quote_request_message }}",
+        "options": {}
+      },
+      "id": "send-quote-email",
+      "name": "Send Quote Request (Email)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1180, 500],
+      "credentials": {
+        "smtp": {
+          "id": "1",
+          "name": "ICS SMTP"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "QUOTE",
+            "next_action": "={{ 'Attente infos client: ' + $json.missing_info.join(', ') }}",
+            "followup_scheduled": "={{ $now.plus({ days: 1 }).toISO() }}"
+          }
+        },
+        "options": {
+          "lookupColumn": "lead_id",
+          "lookupValue": "={{ $json.lead_id }}"
+        }
+      },
+      "id": "update-status-quote",
+      "name": "Update Status (Quote)",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1380, 400],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Followups", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.lead_id }}",
+            "scheduled_at": "={{ $now.plus({ days: 1 }).toISO() }}",
+            "reminder_type": "T+1_quote",
+            "status": "pending",
+            "message": "={{ 'Premier rappel devis pour ' + $json.full_name }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "schedule-reminder-1",
+      "name": "Schedule T+1 Reminder",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1580, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Followups", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.lead_id }}",
+            "scheduled_at": "={{ $now.plus({ days: 3 }).toISO() }}",
+            "reminder_type": "T+3_quote",
+            "status": "pending",
+            "message": "={{ 'Second rappel devis pour ' + $json.full_name }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "schedule-reminder-3",
+      "name": "Schedule T+3 Reminder",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1580, 500],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      },
+      "id": "schedule-trigger",
+      "name": "Schedule Trigger (Daily 9am)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1,
+      "position": [240, 700]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Followups", "mode": "name" },
+        "filters": {
+          "conditions": [
+            {
+              "column": "status",
+              "condition": "equal",
+              "value": "pending"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-pending-followups",
+      "name": "Get Pending Followups",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [440, 700],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Filter followups due today or earlier\nconst followups = $input.all();\nconst now = new Date();\n\nconst dueFollowups = followups.filter(item => {\n  const scheduledAt = new Date(item.json.scheduled_at);\n  return scheduledAt <= now;\n});\n\nreturn dueFollowups;"
+      },
+      "id": "filter-due",
+      "name": "Filter Due Followups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [640, 700]
+    },
+    {
+      "parameters": {
+        "operation": "read",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "filters": {
+          "conditions": [
+            {
+              "column": "lead_id",
+              "condition": "equal",
+              "value": "={{ $json.lead_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "get-lead-status",
+      "name": "Check Lead Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [840, 700],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.status }}",
+              "operation": "notEqual",
+              "value2": "COMPLETED"
+            },
+            {
+              "value1": "={{ $json.status }}",
+              "operation": "notEqual",
+              "value2": "CLOSED"
+            }
+          ]
+        }
+      },
+      "id": "check-still-active",
+      "name": "Is Still Active?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1040, 700]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.SMTP_FROM_EMAIL }}",
+        "toEmail": "={{ $json.email }}",
+        "subject": "Rappel - Demande de devis ICS",
+        "text": "Bonjour {{ $json.full_name }},\\n\\nNous revenons vers vous concernant votre demande de devis.\\n\\nAvez-vous pu réunir les informations demandées (photos, dimensions, etc.) ?\\n\\nNous restons à votre disposition pour toute question.\\n\\nCordialement,\\nICS Chauffage & Sanitaire\\n{{ $env.ICS_PHONE }}\\n{{ $env.ICS_WEBSITE }}",
+        "options": {}
+      },
+      "id": "send-reminder",
+      "name": "Send Reminder Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1240, 700],
+      "credentials": {
+        "smtp": {
+          "id": "1",
+          "name": "ICS SMTP"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Followups", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "sent"
+          }
+        },
+        "options": {
+          "lookupColumn": "lead_id",
+          "lookupValue": "={{ $json.lead_id }}"
+        }
+      },
+      "id": "mark-reminder-sent",
+      "name": "Mark Reminder Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1440, 700],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When Called by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Prepare Quote Prompts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Quote Prompts": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Quote Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Quote Agent": {
+      "main": [
+        [
+          {
+            "node": "Parse Quote Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Quote Response": {
+      "main": [
+        [
+          {
+            "node": "Has Messaging Consent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Messaging Consent?": {
+      "main": [
+        [
+          {
+            "node": "Send Quote Request (Telegram)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Send Quote Request (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Quote Request (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Quote Request (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Update Status (Quote)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Quote Request (Email)": {
+      "main": [
+        [
+          {
+            "node": "Update Status (Quote)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status (Quote)": {
+      "main": [
+        [
+          {
+            "node": "Schedule T+1 Reminder",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Schedule T+3 Reminder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger (Daily 9am)": {
+      "main": [
+        [
+          {
+            "node": "Get Pending Followups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Pending Followups": {
+      "main": [
+        [
+          {
+            "node": "Filter Due Followups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Due Followups": {
+      "main": [
+        [
+          {
+            "node": "Check Lead Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Lead Status": {
+      "main": [
+        [
+          {
+            "node": "Is Still Active?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Still Active?": {
+      "main": [
+        [
+          {
+            "node": "Send Reminder Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Reminder Email": {
+      "main": [
+        [
+          {
+            "node": "Mark Reminder Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 2,
+  "updatedAt": "2026-01-09T10:00:00.000Z",
+  "versionId": "1"
+}

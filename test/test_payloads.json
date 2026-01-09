@@ -1,0 +1,206 @@
+{
+  "test_payloads": [
+    {
+      "name": "Test 1 - Emergency Water Leak (High Urgency)",
+      "description": "Critical emergency requiring immediate response. Complete information provided.",
+      "expected_classification": "URGENCE",
+      "expected_urgency_score": "9-10",
+      "expected_action": "APPELER CLIENT IMMÉDIATEMENT",
+      "payload": {
+        "source": "website",
+        "full_name": "Jean-Marc Dubois",
+        "phone": "+41 79 456 78 90",
+        "email": "jm.dubois@bluewin.ch",
+        "address": "Rue de la Gare 12",
+        "city": "Corgémont",
+        "postcode": "2606",
+        "description": "Fuite d'eau importante au sous-sol depuis cette nuit. L'eau coule en continu du tuyau de chauffage, j'ai dû couper l'arrivée d'eau principale. Besoin d'intervention urgente aujourd'hui si possible. La cave commence à être inondée.",
+        "problem_category": "sanitaire",
+        "problem_type": "fuite",
+        "urgency_level": "HAUTE",
+        "preferred_time_window": "Immédiatement - disponible toute la journée",
+        "consent_messaging": true
+      }
+    },
+    {
+      "name": "Test 2 - Bathroom Renovation Quote (Medium Urgency)",
+      "description": "Quote request for bathroom renovation project. Some information missing (photos, budget).",
+      "expected_classification": "DEVIS",
+      "expected_urgency_score": "3-4",
+      "expected_action": "Préparer un devis / demander photos",
+      "expected_followup": "Request for photos and additional details",
+      "payload": {
+        "source": "email",
+        "full_name": "Sophie Martin-Clerc",
+        "phone": "+41 79 888 22 33",
+        "email": "sophie.martin@gmail.com",
+        "address": "Chemin des Prés 8",
+        "city": "Courtelary",
+        "postcode": "2608",
+        "description": "Bonjour, nous souhaitons rénover entièrement notre salle de bain dans notre maison. Actuellement nous avons une baignoire que nous aimerions remplacer par une douche italienne. Il faudrait aussi refaire les carrelages, installer un nouveau meuble vasque double, et remplacer le WC par un WC suspendu Geberit. La salle de bain fait environ 7m². Nous cherchons un style moderne et épuré. Pas d'urgence, nous sommes flexibles sur les dates, idéalement avant l'été.",
+        "problem_category": "sanitaire",
+        "problem_type": "rénovation",
+        "urgency_level": "MOYENNE",
+        "preferred_time_window": "Avant l'été, flexible sur les dates",
+        "consent_messaging": true
+      }
+    },
+    {
+      "name": "Test 3 - Heating Boiler Issue in Winter (Critical Urgency)",
+      "description": "Heating system failure during winter. Family with children. Maximum urgency.",
+      "expected_classification": "URGENCE",
+      "expected_urgency_score": "10",
+      "expected_action": "APPELER CLIENT IMMÉDIATEMENT",
+      "payload": {
+        "source": "webhook",
+        "full_name": "Pierre Gerber",
+        "phone": "+41 79 234 56 78",
+        "email": "p.gerber@sunrise.ch",
+        "address": "Route de Tramelan 45",
+        "city": "Tramelan",
+        "postcode": "2720",
+        "description": "Plus de chauffage depuis hier soir, la chaudière ne démarre plus du tout. C'est une chaudière Hoval installée en 2015. Elle affiche un code erreur 3C sur l'écran. Il fait actuellement 13 degrés dans la maison, nous avons deux enfants en bas âge (2 et 4 ans). Besoin d'une intervention en urgence aujourd'hui si possible. J'ai vérifié la pression (OK à 1,5 bar), le thermostat est bien allumé. Le chauffage est complètement arrêté.",
+        "problem_category": "chauffage",
+        "problem_type": "panne",
+        "urgency_level": "HAUTE",
+        "preferred_time_window": "Aujourd'hui si possible, disponible de 8h à 18h",
+        "consent_messaging": true,
+        "attachments": ""
+      }
+    }
+  ],
+  "usage_instructions": {
+    "how_to_test": [
+      "1. Ensure n8n workflows are activated",
+      "2. Get the webhook URL from the 'Webhook Lead Intake' node in ICS_Lead_Intake_Qualification workflow",
+      "3. Use curl, Postman, or any HTTP client to send POST requests",
+      "4. Send each test payload one at a time",
+      "5. Check Google Sheets 'Leads' tab for new rows",
+      "6. Check Telegram and Email for notifications",
+      "7. Verify classification and urgency scores match expectations"
+    ],
+    "curl_examples": {
+      "test_1": "curl -X POST https://your-n8n-instance.com/webhook/ics-lead -H 'Content-Type: application/json' -d @test1.json",
+      "test_2": "curl -X POST https://your-n8n-instance.com/webhook/ics-lead -H 'Content-Type: application/json' -d @test2.json",
+      "test_3": "curl -X POST https://your-n8n-instance.com/webhook/ics-lead -H 'Content-Type: application/json' -d @test3.json"
+    },
+    "expected_workflow_flow": {
+      "test_1": [
+        "1. Webhook receives payload",
+        "2. Data normalized and saved to Sheets",
+        "3. OpenAI classifies as URGENCE with score 9-10",
+        "4. No missing fields → dispatch immediately",
+        "5. Owner receives Telegram + Email with RED flag 🔴",
+        "6. Lead status = DISPATCHED in Sheets"
+      ],
+      "test_2": [
+        "1. Webhook receives payload",
+        "2. Data normalized and saved to Sheets",
+        "3. OpenAI classifies as DEVIS with score 3-4",
+        "4. No critical missing fields → dispatch",
+        "5. Quote workflow triggered automatically",
+        "6. Client receives photo/detail request",
+        "7. T+1 and T+3 reminders scheduled in Followups tab",
+        "8. Owner receives Telegram + Email with YELLOW flag 🟡",
+        "9. Lead status = QUOTE in Sheets"
+      ],
+      "test_3": [
+        "1. Webhook receives payload",
+        "2. Data normalized and saved to Sheets",
+        "3. OpenAI classifies as URGENCE",
+        "4. Winter heating bonus applied → score = 10",
+        "5. No missing fields → dispatch immediately",
+        "6. Owner receives Telegram + Email with RED flag 🔴",
+        "7. Message emphasizes: children, no heating, winter",
+        "8. Lead status = DISPATCHED in Sheets"
+      ]
+    },
+    "validation_checklist": [
+      "✅ Lead appears in Google Sheets 'Leads' tab",
+      "✅ lead_id is generated (12-char hash)",
+      "✅ Classification is correct (URGENCE or DEVIS)",
+      "✅ Urgency score is in expected range",
+      "✅ Telegram notification received (if bot configured)",
+      "✅ Email notification received (if SMTP configured)",
+      "✅ For DEVIS: Quote workflow triggered and followups scheduled",
+      "✅ No duplicate lead_id if same payload sent twice (idempotence)",
+      "✅ Logs tab shows 'success' entries",
+      "✅ No errors in n8n execution history"
+    ]
+  },
+  "additional_test_scenarios": [
+    {
+      "name": "Test 4 - Incomplete Information (Email Only)",
+      "description": "Lead with missing phone and city - should trigger follow-up questions",
+      "payload": {
+        "source": "email",
+        "full_name": "Marie Lefebvre",
+        "email": "marie.l@hotmail.com",
+        "description": "Je voudrais installer une pompe à chaleur pour remplacer ma vieille chaudière mazout. Pouvez-vous me faire un devis ?",
+        "consent_messaging": false
+      },
+      "expected_behavior": "Follow-up questions sent to email asking for phone and city"
+    },
+    {
+      "name": "Test 5 - Maintenance Request (Low Urgency)",
+      "description": "Annual boiler maintenance - low urgency, routine service",
+      "payload": {
+        "source": "website",
+        "full_name": "Thomas Schneider",
+        "phone": "+41 79 111 22 33",
+        "email": "t.schneider@example.ch",
+        "city": "Saint-Imier",
+        "postcode": "2610",
+        "address": "Rue du Midi 22",
+        "description": "Bonjour, j'aimerais planifier l'entretien annuel de ma chaudière Hoval. Pas d'urgence, je suis flexible sur les dates. La chaudière fonctionne bien, c'est juste pour l'entretien de routine.",
+        "problem_category": "chauffage",
+        "problem_type": "entretien",
+        "urgency_level": "BASSE",
+        "preferred_time_window": "Flexible, dans le mois prochain",
+        "consent_messaging": true
+      },
+      "expected_classification": "SAV_ENTRETIEN",
+      "expected_urgency_score": "2",
+      "expected_action": "Recontacter dans les 24h"
+    },
+    {
+      "name": "Test 6 - Outside Service Area",
+      "description": "Lead from outside Jura region - should still process but flag in notes",
+      "payload": {
+        "source": "website",
+        "full_name": "Laurent Favre",
+        "phone": "+41 79 999 88 77",
+        "email": "l.favre@gmail.com",
+        "city": "Genève",
+        "postcode": "1200",
+        "description": "Besoin de réparer une fuite dans ma cuisine.",
+        "consent_messaging": true
+      },
+      "expected_behavior": "Lead processed normally, but owner should note it's outside service area"
+    }
+  ],
+  "demo_sequence": {
+    "recommended_order": [
+      "1. Show empty Google Sheets 'Leads' tab",
+      "2. Send Test 3 (heating emergency) - most dramatic",
+      "3. Show immediate notification on Telegram (30 seconds)",
+      "4. Show lead in Sheets with RED flag urgency=10",
+      "5. Send Test 2 (bathroom renovation)",
+      "6. Show quote workflow triggers, photo request sent",
+      "7. Show Followups tab with scheduled reminders",
+      "8. Manually update Test 3 status to COMPLETED in Sheets",
+      "9. (Optional) Show satisfaction workflow would trigger next day",
+      "10. Show Logs tab with all activity"
+    ],
+    "timing": "Total demo: 5 minutes",
+    "key_talking_points": [
+      "Complete automation from lead to notification in 30 seconds",
+      "AI classifies urgency automatically - winter heating gets priority",
+      "Owner gets actionable notification with all client info",
+      "Quote workflow handles follow-ups automatically",
+      "Everything logged and tracked in Google Sheets",
+      "Easy to scale: switch to Airtable or database later",
+      "Swiss privacy compliant: consent tracking, data minimization"
+    ]
+  }
+}

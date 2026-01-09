@@ -1,0 +1,265 @@
+{
+  "name": "ICS_Error_Handler_Alerts",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "error-trigger",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [240, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse error details\nconst error = $input.item.json;\n\nconst workflowName = error.workflow?.name || 'Unknown';\nconst workflowId = error.workflow?.id || 'Unknown';\nconst errorNode = error.node?.name || 'Unknown';\nconst errorMessage = error.error?.message || JSON.stringify(error.error);\nconst timestamp = new Date().toISOString();\n\n// Extract lead_id if available in execution data\nconst executionData = error.execution?.data || {};\nlet leadId = 'N/A';\nif (executionData.resultData?.runData) {\n  const nodes = Object.values(executionData.resultData.runData);\n  for (const nodeData of nodes) {\n    if (nodeData[0]?.data?.main?.[0]?.[0]?.json?.lead_id) {\n      leadId = nodeData[0].data.main[0][0].json.lead_id;\n      break;\n    }\n  }\n}\n\n// Determine severity\nlet severity = '⚠️ WARNING';\nif (errorMessage.toLowerCase().includes('openai') || errorMessage.toLowerCase().includes('api')) {\n  severity = '🔴 ERROR - API';\n} else if (errorMessage.toLowerCase().includes('sheets') || errorMessage.toLowerCase().includes('database')) {\n  severity = '🔴 ERROR - DATABASE';\n} else if (errorMessage.toLowerCase().includes('telegram') || errorMessage.toLowerCase().includes('email')) {\n  severity = '🟠 WARNING - NOTIFICATION';\n}\n\nconst errorSummary = {\n  timestamp,\n  workflow: workflowName,\n  workflow_id: workflowId,\n  node: errorNode,\n  severity,\n  error_message: errorMessage.substring(0, 500),\n  lead_id: leadId,\n  full_error: JSON.stringify(error, null, 2).substring(0, 2000)\n};\n\nreturn { json: errorSummary };"
+      },
+      "id": "parse-error",
+      "name": "Parse Error Details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 400]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Logs", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $json.timestamp }}",
+            "workflow": "={{ $json.workflow }}",
+            "lead_id": "={{ $json.lead_id }}",
+            "action": "error",
+            "status": "failure",
+            "details": "={{ $json.severity + ': ' + $json.error_message }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-error",
+      "name": "Log Error to Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [640, 400],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Format error message for admin alert\nconst err = $input.item.json;\n\nconst alertMessage = `${err.severity}\\n\\n` +\n  `🔧 WORKFLOW: ${err.workflow}\\n` +\n  `📍 NODE: ${err.node}\\n` +\n  `🆔 Lead ID: ${err.lead_id}\\n` +\n  `⏰ Time: ${err.timestamp}\\n` +\n  `\\n❌ ERROR:\\n${err.error_message}\\n` +\n  `\\n🔗 Check n8n executions for details`;\n\nreturn {\n  json: {\n    ...err,\n    alert_message: alertMessage\n  }\n};"
+      },
+      "id": "format-alert",
+      "name": "Format Admin Alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [840, 400]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $env.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.alert_message }}",
+        "additionalFields": {}
+      },
+      "id": "alert-telegram",
+      "name": "Alert Admin (Telegram)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [1040, 300],
+      "credentials": {
+        "telegramApi": {
+          "id": "1",
+          "name": "ICS Telegram Bot"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.SMTP_FROM_EMAIL }}",
+        "toEmail": "={{ $env.ICS_EMAIL }}",
+        "subject": "{{ $json.severity }} - ICS n8n Error Alert",
+        "text": "={{ $json.alert_message }}\\n\\n---\\nFULL ERROR DETAILS:\\n{{ $json.full_error }}",
+        "options": {}
+      },
+      "id": "alert-email",
+      "name": "Alert Admin (Email)",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2,
+      "position": [1040, 500],
+      "credentials": {
+        "smtp": {
+          "id": "1",
+          "name": "ICS SMTP"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.severity }}",
+              "operation": "contains",
+              "value2": "ERROR"
+            }
+          ]
+        }
+      },
+      "id": "check-severity",
+      "name": "Is Critical Error?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1240, 400]
+    },
+    {
+      "parameters": {
+        "jsCode": "// For critical errors, try to update lead status if lead_id exists\nconst err = $input.item.json;\n\nif (err.lead_id && err.lead_id !== 'N/A') {\n  return {\n    json: {\n      lead_id: err.lead_id,\n      error_status: 'ERROR',\n      error_details: err.error_message\n    }\n  };\n}\n\nreturn { json: {} };"
+      },
+      "id": "prepare-lead-update",
+      "name": "Prepare Lead Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 300]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": { "__rl": true, "value": "YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "ERROR",
+            "next_action": "={{ 'ERREUR SYSTÈME: ' + $json.error_details }}"
+          }
+        },
+        "options": {
+          "lookupColumn": "lead_id",
+          "lookupValue": "={{ $json.lead_id }}"
+        }
+      },
+      "id": "update-lead-error",
+      "name": "Mark Lead as Error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [1640, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "1",
+          "name": "ICS Google Sheets"
+        }
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Error Details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Error Details": {
+      "main": [
+        [
+          {
+            "node": "Log Error to Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error to Sheets": {
+      "main": [
+        [
+          {
+            "node": "Format Admin Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Admin Alert": {
+      "main": [
+        [
+          {
+            "node": "Alert Admin (Telegram)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Alert Admin (Email)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Admin (Telegram)": {
+      "main": [
+        [
+          {
+            "node": "Is Critical Error?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Admin (Email)": {
+      "main": [
+        [
+          {
+            "node": "Is Critical Error?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Critical Error?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Lead Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Lead Update": {
+      "main": [
+        [
+          {
+            "node": "Mark Lead as Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-09T10:00:00.000Z",
+  "versionId": "1"
+}
