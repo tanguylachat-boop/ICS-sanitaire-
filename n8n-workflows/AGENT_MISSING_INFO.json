@@ -1,0 +1,961 @@
+{
+  "name": "AGENT_MISSING_INFO",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agent/missing-info",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Missing Info",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [240, 300],
+      "webhookId": "agent-missing-info"
+    },
+    {
+      "parameters": {
+        "functionCode": "// Validate webhook input\nconst body = $input.item.json.body || {};\n\nconst lead_id = body.lead_id || '';\nconst triggered_by = body.triggered_by || 'dashboard';\nconst mode = body.mode || 'manual';\nconst channel_preference = body.channel_preference || 'auto';\nconst notes = body.notes || '';\n\n// Validation\nconst errors = [];\n\nif (!lead_id || typeof lead_id !== 'string' || lead_id.trim() === '') {\n  errors.push('lead_id is required');\n}\n\nif (!['manual', 'semi_auto', 'auto'].includes(mode)) {\n  errors.push('mode must be manual, semi_auto, or auto');\n}\n\nif (!['auto', 'email', 'telegram'].includes(channel_preference)) {\n  errors.push('channel_preference must be auto, email, or telegram');\n}\n\nif (!['dashboard', 'system'].includes(triggered_by)) {\n  errors.push('triggered_by must be dashboard or system');\n}\n\nif (errors.length > 0) {\n  return {\n    json: {\n      valid: false,\n      errors: errors,\n      lead_id: lead_id,\n      mode: mode\n    }\n  };\n}\n\nreturn {\n  json: {\n    valid: true,\n    lead_id: lead_id.trim(),\n    triggered_by: triggered_by,\n    mode: mode,\n    channel_preference: channel_preference,\n    notes: notes,\n    errors: []\n  }\n};"
+      },
+      "id": "validate-input",
+      "name": "Validate Input",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.valid}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-valid",
+      "name": "Input Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [640, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{{\n  \"ok\": false,\n  \"lead_id\": $json.lead_id || \"\",\n  \"mode\": $json.mode || \"\",\n  \"missing_fields\": [],\n  \"channel_used\": \"none\",\n  \"sent\": false,\n  \"message_preview\": \"\",\n  \"reason\": \"ERROR\",\n  \"errors\": $json.errors || [\"Invalid input\"]\n}}}",
+        "options": {}
+      },
+      "id": "respond-invalid",
+      "name": "Respond Invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [840, 200]
+    },
+    {
+      "parameters": {
+        "operation": "readRows",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "lead_id",
+              "lookupValue": "={{$json.lead_id}}"
+            }
+          ]
+        },
+        "options": {
+          "rangeDefinition": "detectAutomatically"
+        }
+      },
+      "id": "lookup-lead",
+      "name": "Lookup Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [840, 400],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.lead_id !== undefined}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-lead-found",
+      "name": "Lead Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1040, 400]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{{\n  \"ok\": false,\n  \"lead_id\": $('Validate Input').item.json.lead_id,\n  \"mode\": $('Validate Input').item.json.mode,\n  \"missing_fields\": [],\n  \"channel_used\": \"none\",\n  \"sent\": false,\n  \"message_preview\": \"\",\n  \"reason\": \"ERROR\",\n  \"errors\": [\"Lead not found\"]\n}}}",
+        "options": {}
+      },
+      "id": "respond-not-found",
+      "name": "Respond Not Found",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1240, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Compute missing fields, idempotency, consent, urgency\nconst lead = $input.item.json;\nconst validated = $('Validate Input').item.json;\n\n// Required fields\nconst requiredFields = [\n  {key: 'full_name', label: 'Nom complet'},\n  {key: 'phone', label: 'Téléphone'},\n  {key: 'email', label: 'Email'},\n  {key: 'city', label: 'Ville'},\n  {key: 'address', label: 'Adresse'},\n  {key: 'postcode', label: 'Code postal'},\n  {key: 'problem_category', label: 'Catégorie de problème'},\n  {key: 'description', label: 'Description du problème'}\n];\n\n// Check if field is missing\nfunction isMissing(value) {\n  if (value === null || value === undefined) return true;\n  if (typeof value !== 'string') return false;\n  const v = value.trim().toLowerCase();\n  if (v === '' || v === '-' || v === 'n/a' || v === 'na' || v === 'non spécifié') return true;\n  return false;\n}\n\n// Find missing fields\nconst missingFields = [];\nconst missingLabels = [];\nfor (const field of requiredFields) {\n  if (isMissing(lead[field.key])) {\n    missingFields.push(field.key);\n    missingLabels.push(field.label);\n  }\n}\n\nconst missingFieldsCSV = missingFields.join(',');\n\n// Idempotency check (10 minutes)\nconst now = new Date();\nconst last_contact = lead.last_contact ? new Date(lead.last_contact) : null;\nconst tenMinutesAgo = new Date(now.getTime() - 10 * 60 * 1000);\n\nlet isIdempotent = false;\nif (last_contact && last_contact > tenMinutesAgo) {\n  // Check if same missing fields and status is NEED_INFO\n  const lastMissingFields = lead.missing_fields || '';\n  if (lastMissingFields === missingFieldsCSV && lead.status === 'NEED_INFO') {\n    isIdempotent = true;\n  }\n}\n\n// Consent check\nconst consent_messaging = lead.consent_messaging;\nconst hasConsent = consent_messaging === true || consent_messaging === 'true' || consent_messaging === 'TRUE';\n\n// Urgency check\nconst urgency_score = parseInt(lead.urgency_score || '0', 10);\nconst isUrgent = urgency_score >= 8;\n\n// Channel availability\nconst hasEmail = !isMissing(lead.email);\nconst hasPhone = !isMissing(lead.phone);\n\nreturn {\n  json: {\n    ...validated,\n    lead: lead,\n    missing_fields: missingFields,\n    missing_labels: missingLabels,\n    missing_fields_csv: missingFieldsCSV,\n    is_idempotent: isIdempotent,\n    has_consent: hasConsent,\n    urgency_score: urgency_score,\n    is_urgent: isUrgent,\n    has_email: hasEmail,\n    has_phone: hasPhone,\n    now_iso: now.toISOString()\n  }\n};"
+      },
+      "id": "compute-logic",
+      "name": "Compute Logic",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [1240, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$json.missing_fields.length}}",
+              "value2": 0,
+              "operation": "equal"
+            }
+          ]
+        }
+      },
+      "id": "if-missing-empty",
+      "name": "Missing Fields Empty?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1440, 500]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.now_iso}}",
+            "lead_id": "={{$json.lead_id}}",
+            "event_type": "AGENT_MISSING_INFO",
+            "status": "NO_MISSING_FIELDS",
+            "message": "Aucun champ manquant détecté",
+            "metadata_json": "={{JSON.stringify({\n  mode: $json.mode,\n  triggered_by: $json.triggered_by,\n  missing_fields: [],\n  channel_used: 'none',\n  consent_messaging: $json.has_consent,\n  urgency_score: $json.urgency_score,\n  idempotency: false,\n  notes: $json.notes\n})}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-no-missing",
+      "name": "Log NO_MISSING_FIELDS",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [1640, 400],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{{\n  \"ok\": true,\n  \"lead_id\": $json.lead_id,\n  \"mode\": $json.mode,\n  \"missing_fields\": [],\n  \"channel_used\": \"none\",\n  \"sent\": false,\n  \"message_preview\": \"\",\n  \"reason\": \"NO_MISSING_FIELDS\",\n  \"errors\": []\n}}}",
+        "options": {}
+      },
+      "id": "respond-no-missing",
+      "name": "Respond NO_MISSING",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1840, 400]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.is_idempotent}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-idempotent",
+      "name": "Idempotent Skip?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1640, 600]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.now_iso}}",
+            "lead_id": "={{$json.lead_id}}",
+            "event_type": "AGENT_MISSING_INFO",
+            "status": "SKIPPED_RECENT",
+            "message": "Message déjà envoyé récemment (< 10 min)",
+            "metadata_json": "={{JSON.stringify({\n  mode: $json.mode,\n  triggered_by: $json.triggered_by,\n  missing_fields: $json.missing_fields,\n  channel_used: 'none',\n  consent_messaging: $json.has_consent,\n  urgency_score: $json.urgency_score,\n  idempotency: true,\n  notes: $json.notes\n})}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-skipped",
+      "name": "Log SKIPPED_RECENT",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [1840, 500],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{{\n  \"ok\": true,\n  \"lead_id\": $json.lead_id,\n  \"mode\": $json.mode,\n  \"missing_fields\": $json.missing_fields,\n  \"channel_used\": \"none\",\n  \"sent\": false,\n  \"message_preview\": \"\",\n  \"reason\": \"SKIPPED_RECENT\",\n  \"errors\": []\n}}}",
+        "options": {}
+      },
+      "id": "respond-skipped",
+      "name": "Respond SKIPPED",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2040, 500]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.has_consent}}",
+              "value2": false
+            }
+          ]
+        }
+      },
+      "id": "if-no-consent",
+      "name": "No Consent?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [1840, 700]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_MANAGER_CHAT_ID}}",
+        "text": "=🚨 **AGENT_MISSING_INFO - PAS DE CONSENTEMENT**\\n\\n**Lead:** {{$json.lead_id}}\\n**Nom:** {{$json.lead.full_name || 'N/A'}}\\n**Téléphone:** {{$json.lead.phone || 'N/A'}}\\n\\n**Champs manquants:**\\n{{$json.missing_labels.map(l => '• ' + l).join('\\n')}}\\n\\n⚠️ Le client n'a pas consenti à recevoir des messages. Veuillez le contacter manuellement.",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "telegram-no-consent",
+      "name": "Notify Manager No Consent",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [2040, 600],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CRED",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.now_iso}}",
+            "lead_id": "={{$json.lead_id}}",
+            "event_type": "AGENT_MISSING_INFO",
+            "status": "NO_CONSENT",
+            "message": "Pas de consentement messaging - manager notifié",
+            "metadata_json": "={{JSON.stringify({\n  mode: $json.mode,\n  triggered_by: $json.triggered_by,\n  missing_fields: $json.missing_fields,\n  channel_used: 'telegram',\n  consent_messaging: false,\n  urgency_score: $json.urgency_score,\n  idempotency: false,\n  notes: $json.notes\n})}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-no-consent",
+      "name": "Log NO_CONSENT",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [2240, 600],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{{\n  \"ok\": true,\n  \"lead_id\": $json.lead_id,\n  \"mode\": $json.mode,\n  \"missing_fields\": $json.missing_fields,\n  \"channel_used\": \"telegram\",\n  \"sent\": true,\n  \"message_preview\": \"Manager notifié - pas de consentement client\",\n  \"reason\": \"NO_CONSENT\",\n  \"errors\": []\n}}}",
+        "options": {}
+      },
+      "id": "respond-no-consent",
+      "name": "Respond NO_CONSENT",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2440, 600]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Generate message and determine channel\nconst data = $input.item.json;\n\n// Generate French message\nconst missingBullets = data.missing_labels.map(label => `• ${label}`).join('\\n');\n\nconst messageText = `Bonjour ${data.lead.full_name || 'cher client'},\n\nNous avons bien reçu votre demande (réf: ${data.lead_id}).\n\nAfin de pouvoir vous établir un devis précis et vous proposer une intervention adaptée, nous aurions besoin de quelques informations complémentaires :\n\n${missingBullets}\n\nPourriez-vous nous transmettre ces éléments dès que possible ?\nVous pouvez répondre directement à ce message ou nous contacter par téléphone.\n\nMerci de votre collaboration.\n\nCordialement,\nL'équipe ICS`;\n\n// Determine channel\nlet channelUsed = 'none';\nlet sendEmail = false;\nlet sendTelegram = false;\n\nif (data.channel_preference === 'email' && data.has_email) {\n  channelUsed = 'email';\n  sendEmail = true;\n} else if (data.channel_preference === 'telegram') {\n  channelUsed = 'telegram';\n  sendTelegram = true;\n} else if (data.channel_preference === 'auto') {\n  if (data.has_email) {\n    channelUsed = 'email';\n    sendEmail = true;\n  } else if (data.has_phone) {\n    channelUsed = 'telegram';\n    sendTelegram = true;\n  }\n}\n\n// If urgent, always notify manager\nif (data.is_urgent) {\n  sendTelegram = true;\n}\n\nreturn {\n  json: {\n    ...data,\n    message_text: messageText,\n    channel_used: channelUsed,\n    send_email: sendEmail,\n    send_telegram: sendTelegram\n  }\n};"
+      },
+      "id": "prepare-message",
+      "name": "Prepare Message",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [2040, 800]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.channel_used}}",
+              "value2": "none"
+            }
+          ]
+        }
+      },
+      "id": "if-no-channel",
+      "name": "No Channel?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [2240, 800]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.now_iso}}",
+            "lead_id": "={{$json.lead_id}}",
+            "event_type": "AGENT_MISSING_INFO",
+            "status": "ERROR",
+            "message": "Aucun canal disponible pour l'envoi",
+            "metadata_json": "={{JSON.stringify({\n  mode: $json.mode,\n  triggered_by: $json.triggered_by,\n  missing_fields: $json.missing_fields,\n  channel_used: 'none',\n  consent_messaging: $json.has_consent,\n  urgency_score: $json.urgency_score,\n  idempotency: false,\n  notes: $json.notes\n})}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-no-channel",
+      "name": "Log NO_CHANNEL",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [2440, 700],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{{\n  \"ok\": false,\n  \"lead_id\": $json.lead_id,\n  \"mode\": $json.mode,\n  \"missing_fields\": $json.missing_fields,\n  \"channel_used\": \"none\",\n  \"sent\": false,\n  \"message_preview\": \"\",\n  \"reason\": \"NO_CHANNEL\",\n  \"errors\": [\"No valid communication channel available\"]\n}}}",
+        "options": {}
+      },
+      "id": "respond-no-channel",
+      "name": "Respond NO_CHANNEL",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [2640, 700]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.send_email}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-send-email",
+      "name": "Send Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [2440, 900]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{$json.lead.email}}",
+        "subject": "=Informations complémentaires nécessaires - Réf: {{$json.lead_id}}",
+        "message": "={{$json.message_text}}",
+        "options": {}
+      },
+      "id": "send-email",
+      "name": "Send Email to Client",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [2640, 800],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "GMAIL_CRED",
+          "name": "Gmail account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{$json.send_telegram}}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "if-send-telegram",
+      "name": "Send Telegram?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [2640, 1000]
+    },
+    {
+      "parameters": {
+        "chatId": "={{$env.TELEGRAM_MANAGER_CHAT_ID}}",
+        "text": "=📋 **AGENT_MISSING_INFO**{{$json.is_urgent ? ' 🚨 URGENT' : ''}}\\n\\n**Lead:** {{$json.lead_id}}\\n**Nom:** {{$json.lead.full_name || 'N/A'}}\\n**Téléphone:** {{$json.lead.phone || 'N/A'}}\\n**Email:** {{$json.lead.email || 'N/A'}}\\n\\n**Champs manquants:**\\n{{$json.missing_labels.map(l => '• ' + l).join('\\n')}}\\n\\n**Action:** {{$json.send_email ? 'Email envoyé au client' : 'Notification manager uniquement'}}\\n**Mode:** {{$json.mode}}",
+        "additionalFields": {
+          "parse_mode": "Markdown"
+        }
+      },
+      "id": "send-telegram",
+      "name": "Notify Manager Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [2840, 900],
+      "credentials": {
+        "telegramApi": {
+          "id": "TELEGRAM_CRED",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "NEED_INFO",
+            "needs_follow_up": "true",
+            "missing_fields": "={{$json.missing_fields_csv}}",
+            "next_action": "Attente infos client",
+            "last_contact": "={{$json.now_iso}}",
+            "updated_at": "={{$json.now_iso}}"
+          }
+        },
+        "filtersUI": {
+          "values": [
+            {
+              "lookupColumn": "lead_id",
+              "lookupValue": "={{$json.lead_id}}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "update-lead",
+      "name": "Update Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [3040, 900],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Followups",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{$json.lead_id}}",
+            "scheduled_at": "={{$json.now_iso}}",
+            "reminder_type": "MISSING_INFO",
+            "status": "SENT",
+            "channel": "={{$json.channel_used}}",
+            "message_preview": "={{$json.message_text.substring(0, 100) + '...'}}",
+            "sent_at": "={{$json.now_iso}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "append-followup",
+      "name": "Append Followup",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [3240, 900],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "ICS_Leads_DB",
+          "mode": "name"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{$json.now_iso}}",
+            "lead_id": "={{$json.lead_id}}",
+            "event_type": "AGENT_MISSING_INFO",
+            "status": "SENT",
+            "message": "={{$json.send_email ? 'Email envoyé au client' : 'Notification Telegram envoyée au manager'}}",
+            "metadata_json": "={{JSON.stringify({\n  mode: $json.mode,\n  triggered_by: $json.triggered_by,\n  missing_fields: $json.missing_fields,\n  channel_used: $json.channel_used,\n  consent_messaging: $json.has_consent,\n  urgency_score: $json.urgency_score,\n  idempotency: false,\n  notes: $json.notes\n})}}"
+          }
+        },
+        "options": {}
+      },
+      "id": "log-sent",
+      "name": "Log SENT",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [3440, 900],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "GOOGLE_SHEETS_CRED",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{{\n  \"ok\": true,\n  \"lead_id\": $json.lead_id,\n  \"mode\": $json.mode,\n  \"missing_fields\": $json.missing_fields,\n  \"channel_used\": $json.channel_used,\n  \"sent\": true,\n  \"message_preview\": $json.message_text.substring(0, 150) + '...',\n  \"reason\": \"SENT\",\n  \"errors\": []\n}}}",
+        "options": {}
+      },
+      "id": "respond-success",
+      "name": "Respond SUCCESS",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [3640, 900]
+    }
+  ],
+  "connections": {
+    "Webhook Missing Info": {
+      "main": [
+        [
+          {
+            "node": "Validate Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Input": {
+      "main": [
+        [
+          {
+            "node": "Input Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input Valid?": {
+      "main": [
+        [
+          {
+            "node": "Respond Invalid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lookup Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Lead": {
+      "main": [
+        [
+          {
+            "node": "Lead Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Found?": {
+      "main": [
+        [
+          {
+            "node": "Respond Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Compute Logic",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Logic": {
+      "main": [
+        [
+          {
+            "node": "Missing Fields Empty?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Missing Fields Empty?": {
+      "main": [
+        [
+          {
+            "node": "Log NO_MISSING_FIELDS",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Idempotent Skip?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log NO_MISSING_FIELDS": {
+      "main": [
+        [
+          {
+            "node": "Respond NO_MISSING",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Idempotent Skip?": {
+      "main": [
+        [
+          {
+            "node": "Log SKIPPED_RECENT",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "No Consent?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log SKIPPED_RECENT": {
+      "main": [
+        [
+          {
+            "node": "Respond SKIPPED",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Consent?": {
+      "main": [
+        [
+          {
+            "node": "Notify Manager No Consent",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Manager No Consent": {
+      "main": [
+        [
+          {
+            "node": "Log NO_CONSENT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log NO_CONSENT": {
+      "main": [
+        [
+          {
+            "node": "Respond NO_CONSENT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Message": {
+      "main": [
+        [
+          {
+            "node": "No Channel?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Channel?": {
+      "main": [
+        [
+          {
+            "node": "Log NO_CHANNEL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log NO_CHANNEL": {
+      "main": [
+        [
+          {
+            "node": "Respond NO_CHANNEL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email?": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email to Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email to Client": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Telegram?": {
+      "main": [
+        [
+          {
+            "node": "Update Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Manager Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Manager Telegram": {
+      "main": [
+        [
+          {
+            "node": "Update Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Lead": {
+      "main": [
+        [
+          {
+            "node": "Append Followup",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append Followup": {
+      "main": [
+        [
+          {
+            "node": "Log SENT",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log SENT": {
+      "main": [
+        [
+          {
+            "node": "Respond SUCCESS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-11T00:00:00.000Z",
+  "versionId": "1"
+}

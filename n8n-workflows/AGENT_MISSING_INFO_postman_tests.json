@@ -1,0 +1,161 @@
+{
+  "info": {
+    "name": "AGENT_MISSING_INFO Tests",
+    "description": "Test collection for n8n AGENT_MISSING_INFO workflow",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Test 1: Complete Lead (NO_MISSING_FIELDS)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lead_id\": \"lead_001\",\n  \"triggered_by\": \"dashboard\",\n  \"mode\": \"manual\",\n  \"channel_preference\": \"auto\"\n}"
+        },
+        "url": {
+          "raw": "{{n8n_base_url}}/webhook/agent/missing-info",
+          "host": [
+            "{{n8n_base_url}}"
+          ],
+          "path": [
+            "webhook",
+            "agent",
+            "missing-info"
+          ]
+        },
+        "description": "Test with a complete lead that has all required fields. Expected: NO_MISSING_FIELDS, no email sent."
+      },
+      "response": []
+    },
+    {
+      "name": "Test 2: Missing City/Address (SENT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lead_id\": \"lead_002\",\n  \"triggered_by\": \"dashboard\",\n  \"mode\": \"manual\",\n  \"channel_preference\": \"email\",\n  \"notes\": \"Test missing city/address\"\n}"
+        },
+        "url": {
+          "raw": "{{n8n_base_url}}/webhook/agent/missing-info",
+          "host": [
+            "{{n8n_base_url}}"
+          ],
+          "path": [
+            "webhook",
+            "agent",
+            "missing-info"
+          ]
+        },
+        "description": "Test with a lead missing city, address, and postcode. Expected: SENT, email to client with French message listing missing fields."
+      },
+      "response": []
+    },
+    {
+      "name": "Test 3: No Consent (NO_CONSENT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lead_id\": \"lead_003\",\n  \"triggered_by\": \"dashboard\",\n  \"mode\": \"manual\",\n  \"channel_preference\": \"auto\"\n}"
+        },
+        "url": {
+          "raw": "{{n8n_base_url}}/webhook/agent/missing-info",
+          "host": [
+            "{{n8n_base_url}}"
+          ],
+          "path": [
+            "webhook",
+            "agent",
+            "missing-info"
+          ]
+        },
+        "description": "Test with a lead that has consent_messaging=false. Expected: NO_CONSENT, Telegram notification to manager only."
+      },
+      "response": []
+    },
+    {
+      "name": "Test 4: Idempotency Check (SKIPPED_RECENT)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lead_id\": \"lead_002\",\n  \"triggered_by\": \"system\",\n  \"mode\": \"auto\",\n  \"channel_preference\": \"auto\"\n}"
+        },
+        "url": {
+          "raw": "{{n8n_base_url}}/webhook/agent/missing-info",
+          "host": [
+            "{{n8n_base_url}}"
+          ],
+          "path": [
+            "webhook",
+            "agent",
+            "missing-info"
+          ]
+        },
+        "description": "Run this immediately after Test 2. Should skip because same lead was contacted < 10 minutes ago with same missing fields. Expected: SKIPPED_RECENT."
+      },
+      "response": []
+    },
+    {
+      "name": "Test 5: Urgent Lead (SENT + Telegram)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lead_id\": \"lead_004\",\n  \"triggered_by\": \"dashboard\",\n  \"mode\": \"manual\",\n  \"channel_preference\": \"email\",\n  \"notes\": \"Urgent case test\"\n}"
+        },
+        "url": {
+          "raw": "{{n8n_base_url}}/webhook/agent/missing-info",
+          "host": [
+            "{{n8n_base_url}}"
+          ],
+          "path": [
+            "webhook",
+            "agent",
+            "missing-info"
+          ]
+        },
+        "description": "Test with urgency_score >= 8. Expected: Email to client AND Telegram notification to manager."
+      },
+      "response": []
+    }
+  ],
+  "variable": [
+    {
+      "key": "n8n_base_url",
+      "value": "https://your-n8n-instance.com",
+      "type": "string"
+    }
+  ]
+}
