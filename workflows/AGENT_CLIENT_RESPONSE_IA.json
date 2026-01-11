@@ -1,0 +1,506 @@
+{
+  "name": "AGENT_CLIENT_RESPONSE_IA",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "agent/client-response",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "8a4e5c2f-1b3d-4e9a-8f2c-5d7e9a1b3c4f",
+      "name": "Webhook - Client Response",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ],
+      "webhookId": "agent-client-response"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normalize incoming webhook data\nconst webhookData = $input.item.json.body || $input.item.json;\n\n// Extract and normalize fields\nconst normalized = {\n  source: webhookData.source || 'webhook',\n  lead_id: webhookData.lead_id || null,\n  client_message: webhookData.client_message || '',\n  client_email: webhookData.client_email || '',\n  client_phone: webhookData.client_phone || '',\n  received_at: new Date().toISOString(),\n  workflow: 'AGENT_CLIENT_RESPONSE_IA'\n};\n\n// Validate required fields\nif (!normalized.client_message || normalized.client_message.trim() === '') {\n  throw new Error('client_message is required and cannot be empty');\n}\n\n// If no lead_id provided, generate one based on contact info\nif (!normalized.lead_id) {\n  const crypto = require('crypto');\n  const idString = `${normalized.source}-${normalized.client_email}-${normalized.client_phone}-${Math.floor(Date.now() / 60000)}`;\n  normalized.lead_id = crypto.createHash('md5').update(idString).digest('hex').substring(0, 12);\n  normalized.is_new_lead = true;\n} else {\n  normalized.is_new_lead = false;\n}\n\nreturn { json: normalized };"
+      },
+      "id": "7b2e4f1a-9c5d-4e8b-7f3c-6d8e9a2b4c5f",
+      "name": "Normalize Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ $json.is_new_lead }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "id": "9c3f5a2b-8d6e-4f9a-8e4c-7d9e1a3b5c6f",
+      "name": "Is New Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead_id": "={{ $json.lead_id }}",
+            "source": "={{ $json.source }}",
+            "created_at": "={{ $json.received_at }}",
+            "status": "NEW",
+            "full_name": "",
+            "phone": "={{ $json.client_phone }}",
+            "email": "={{ $json.client_email }}",
+            "address": "",
+            "city": "",
+            "postcode": "",
+            "problem_category": "",
+            "problem_type": "",
+            "description": "={{ $json.client_message }}",
+            "urgency_level": "",
+            "urgency_score": "",
+            "classification": "",
+            "next_action": "PENDING_RESPONSE",
+            "followup_scheduled": "",
+            "completed_at": "",
+            "owner": "",
+            "satisfaction_sent": "",
+            "satisfaction_sent_at": "",
+            "notes": "Lead créé automatiquement par agent de réponse client"
+          }
+        },
+        "options": {}
+      },
+      "id": "1a4f6b3c-7e8d-4f9a-9e5c-8d1e2a4b6c7f",
+      "name": "Create New Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        200
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ICS_Google_Sheets",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "search",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "column": "lead_id",
+              "condition": "equals",
+              "value": "={{ $json.lead_id }}"
+            }
+          ],
+          "combineOperation": "AND"
+        },
+        "options": {
+          "returnAllMatches": false
+        }
+      },
+      "id": "2b5f7c4d-8e9d-4f1a-1e6c-9d2e3a5b7c8f",
+      "name": "Load Existing Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        400
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ICS_Google_Sheets",
+          "name": "ICS Google Sheets"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "3c6f8d5e-9f1e-4f2a-2e7c-1d3e4a6b8c9f",
+      "name": "Merge Lead Data",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        1120,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prepare data for LLM prompt\nconst normalized = $input.first().json;\nconst leadData = $input.all()[1]?.json || {};\n\n// Merge lead context if available\nconst context = {\n  lead_id: normalized.lead_id,\n  client_message: normalized.client_message,\n  client_name: leadData.full_name || 'Client',\n  client_email: normalized.client_email || leadData.email || '',\n  client_phone: normalized.client_phone || leadData.phone || '',\n  source: normalized.source,\n  \n  // Existing lead context (if available)\n  existing_lead: !!leadData.lead_id,\n  previous_status: leadData.status || 'NEW',\n  previous_category: leadData.problem_category || '',\n  previous_description: leadData.description || '',\n  previous_classification: leadData.classification || '',\n  \n  // Company info\n  company_phone: process.env.ICS_PHONE || '',\n  company_website: process.env.ICS_WEBSITE || '',\n  company_email: process.env.ICS_EMAIL || '',\n  google_review_url: process.env.GOOGLE_REVIEW_URL || ''\n};\n\n// Build system prompt\nconst systemPrompt = `Tu es un(e) employé(e) de front-office pour ICS Chauffage & Sanitaire, une entreprise de plomberie, chauffage et sanitaire dans le Jura suisse.\n\nTa mission : analyser le message client et préparer une réponse professionnelle, empathique et humaine.\n\n✅ TOUJOURS FAIRE:\n- Être courtois et empathique\n- Reformuler brièvement la demande\n- Proposer une prochaine étape claire\n- Utiliser le vouvoiement\n- Rester Swiss French professionnel\n\n❌ NE JAMAIS FAIRE:\n- Donner des prix ou tarifs\n- Promettre une date/heure d'intervention\n- Inventer des informations techniques\n- Envoyer automatiquement (c'est un brouillon)\n\nINTENTS:\n- URGENCE: fuite, panne chauffage, etc.\n- DEVIS: rénovation, installation\n- QUESTION: horaires, services, zone\n- REMERCIEMENT: feedback positif\n- RECLAMATION: problème, insatisfaction\n- AUTRE: non classifiable\n\nRéponds au format JSON:\n{\n  \"intent\": \"URGENCE|DEVIS|QUESTION|REMERCIEMENT|RECLAMATION|AUTRE\",\n  \"confidence\": 0.95,\n  \"draft_reply\": \"Bonjour,\\\\n\\\\nMerci pour votre message...\\\\n\\\\nCordialement,\\\\nL'équipe ICS Chauffage & Sanitaire\\\\nTél: [PHONE]\\\\nWeb: [WEBSITE]\",\n  \"suggested_action\": \"RAPPEL_URGENT|RDV_DEVIS|REPONSE_EMAIL|AUCUNE\",\n  \"requires_photos\": false,\n  \"requires_visit\": false,\n  \"internal_notes\": \"Notes internes pour le manager...\"\n}\n\nUse placeholders: [PHONE], [WEBSITE], [EMAIL], [GOOGLE_REVIEW_URL]`;\n\n// Build user prompt\nlet userPrompt = `MESSAGE CLIENT:\\n${context.client_message}\\n\\n`;\n\nif (context.existing_lead) {\n  userPrompt += `CONTEXTE LEAD EXISTANT:\\n`;\n  userPrompt += `- Statut actuel: ${context.previous_status}\\n`;\n  if (context.previous_category) userPrompt += `- Catégorie: ${context.previous_category}\\n`;\n  if (context.previous_classification) userPrompt += `- Classification: ${context.previous_classification}\\n`;\n  if (context.previous_description && context.previous_description !== context.client_message) {\n    userPrompt += `- Description précédente: ${context.previous_description}\\n`;\n  }\n  userPrompt += `\\n`;\n}\n\nuserPrompt += `INFORMATIONS CLIENT:\\n`;\nif (context.client_name && context.client_name !== 'Client') userPrompt += `- Nom: ${context.client_name}\\n`;\nif (context.client_email) userPrompt += `- Email: ${context.client_email}\\n`;\nif (context.client_phone) userPrompt += `- Téléphone: ${context.client_phone}\\n`;\nuserPrompt += `- Source: ${context.source}\\n\\n`;\n\nuserPrompt += `Génère une réponse professionnelle et humaine au format JSON spécifié.`;\n\nreturn {\n  json: {\n    ...context,\n    system_prompt: systemPrompt,\n    user_prompt: userPrompt\n  }\n};"
+      },
+      "id": "4d7f9e6f-1f2e-4f3a-3e8c-2d4e5a7b9c1f",
+      "name": "Prepare LLM Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 1500
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "={{ $json.system_prompt }}"
+            },
+            {
+              "content": "={{ $json.user_prompt }}",
+              "role": "user"
+            }
+          ]
+        },
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o"
+        }
+      },
+      "id": "5e8f1f7g-2f3e-4f4a-4e9c-3d5e6a8b1c2f",
+      "name": "OpenAI - Generate Response",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.3,
+      "position": [
+        1560,
+        300
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "ICS_OpenAI",
+          "name": "ICS OpenAI"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse OpenAI response\nconst aiMessage = $input.item.json.message?.content || $input.item.json.output || '';\n\nlet parsed;\ntry {\n  // Try to extract JSON from markdown code blocks\n  const jsonMatch = aiMessage.match(/```json\\s*([\\s\\S]*?)\\s*```/) || \n                   aiMessage.match(/```\\s*([\\s\\S]*?)\\s*```/);\n  \n  if (jsonMatch) {\n    parsed = JSON.parse(jsonMatch[1]);\n  } else {\n    // Try direct JSON parse\n    parsed = JSON.parse(aiMessage);\n  }\n} catch (e) {\n  // Fallback if parsing fails\n  parsed = {\n    intent: 'AUTRE',\n    confidence: 0.5,\n    draft_reply: `Bonjour,\\n\\nNous avons bien reçu votre message et nous vous en remercions.\\n\\nNotre équipe va l'examiner et vous recontactera rapidement.\\n\\nCordialement,\\nL'équipe ICS Chauffage & Sanitaire\\nTél: [PHONE]\\nWeb: [WEBSITE]`,\n    suggested_action: 'REPONSE_EMAIL',\n    requires_photos: false,\n    requires_visit: false,\n    internal_notes: `Erreur parsing LLM. Réponse brute: ${aiMessage.substring(0, 200)}...`\n  };\n}\n\n// Replace placeholders with actual values\nconst replacePlaceholders = (text) => {\n  return text\n    .replace(/\\[PHONE\\]/g, process.env.ICS_PHONE || '')\n    .replace(/\\[WEBSITE\\]/g, process.env.ICS_WEBSITE || '')\n    .replace(/\\[EMAIL\\]/g, process.env.ICS_EMAIL || '')\n    .replace(/\\[GOOGLE_REVIEW_URL\\]/g, process.env.GOOGLE_REVIEW_URL || '');\n};\n\nparsed.draft_reply = replacePlaceholders(parsed.draft_reply);\n\n// Get lead_id from previous node\nconst lead_id = $('Prepare LLM Prompt').item.json.lead_id;\n\nreturn {\n  json: {\n    lead_id: lead_id,\n    intent: parsed.intent,\n    confidence: parsed.confidence,\n    draft_reply: parsed.draft_reply,\n    suggested_action: parsed.suggested_action,\n    requires_photos: parsed.requires_photos,\n    requires_visit: parsed.requires_visit,\n    internal_notes: parsed.internal_notes,\n    raw_llm_response: aiMessage\n  }\n};"
+      },
+      "id": "6f9f2g8h-3f4e-4f5a-5e1c-4d6e7a9b2c3f",
+      "name": "Parse LLM Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "workflow": "AGENT_CLIENT_RESPONSE_IA",
+            "lead_id": "={{ $json.lead_id }}",
+            "action": "DRAFT_RESPONSE",
+            "status": "success",
+            "details": "={{ JSON.stringify({ intent: $json.intent, confidence: $json.confidence, suggested_action: $json.suggested_action, requires_visit: $json.requires_visit, requires_photos: $json.requires_photos }) }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "7g1g3h9i-4f5e-4f6a-6e2c-5d7e8a1b3c4f",
+      "name": "Log Draft Response",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [
+        2000,
+        300
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ICS_Google_Sheets",
+          "name": "ICS Google Sheets"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  \"ok\": true,\n  \"lead_id\": $json.lead_id,\n  \"intent\": $json.intent,\n  \"confidence\": $json.confidence,\n  \"draft_reply\": $json.draft_reply,\n  \"suggested_action\": $json.suggested_action,\n  \"requires_photos\": $json.requires_photos,\n  \"requires_visit\": $json.requires_visit,\n  \"internal_notes\": $json.internal_notes,\n  \"needs_validation\": true,\n  \"message\": \"Draft response generated successfully. Awaiting human validation before sending.\"\n} }}",
+        "options": {}
+      },
+      "id": "8h2h4i1j-5f6e-4f7a-7e3c-6d8e9a2b4c5f",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        2220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ {\n  \"ok\": false,\n  \"error\": \"Validation failed\",\n  \"message\": $json.message || \"client_message is required\",\n  \"needs_validation\": false\n} }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "id": "9i3i5j2k-6f7e-4f8a-8e4c-7d9e1a3b5c6f",
+      "name": "Error Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        460,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $env.GOOGLE_SHEETS_ID }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Logs",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "workflow": "AGENT_CLIENT_RESPONSE_IA",
+            "lead_id": "={{ $json.lead_id || 'UNKNOWN' }}",
+            "action": "error",
+            "status": "failure",
+            "details": "={{ JSON.stringify({ error: $json.error, message: $json.message }) }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "1j4j6k3l-7f8e-4f9a-9e5c-8d1e2a4b6c7f",
+      "name": "Log Error",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        480
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ICS_Google_Sheets",
+          "name": "ICS Google Sheets"
+        }
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Webhook - Client Response": {
+      "main": [
+        [
+          {
+            "node": "Normalize Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Data": {
+      "main": [
+        [
+          {
+            "node": "Is New Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Error Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is New Lead?": {
+      "main": [
+        [
+          {
+            "node": "Create New Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Load Existing Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create New Lead": {
+      "main": [
+        [
+          {
+            "node": "Merge Lead Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Existing Lead": {
+      "main": [
+        [
+          {
+            "node": "Merge Lead Data",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Lead Data": {
+      "main": [
+        [
+          {
+            "node": "Prepare LLM Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare LLM Prompt": {
+      "main": [
+        [
+          {
+            "node": "OpenAI - Generate Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI - Generate Response": {
+      "main": [
+        [
+          {
+            "node": "Parse LLM Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse LLM Response": {
+      "main": [
+        [
+          {
+            "node": "Log Draft Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Draft Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Response": {
+      "main": [
+        [
+          {
+            "node": "Log Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "={{ $env.ERROR_WORKFLOW_ID }}"
+  },
+  "staticData": null,
+  "tags": [
+    {
+      "createdAt": "2026-01-11T00:00:00.000Z",
+      "updatedAt": "2026-01-11T00:00:00.000Z",
+      "id": "ics-ai-agent",
+      "name": "ICS AI Agent"
+    }
+  ],
+  "triggerCount": 1,
+  "updatedAt": "2026-01-11T00:00:00.000Z",
+  "versionId": "1"
+}

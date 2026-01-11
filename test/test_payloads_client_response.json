@@ -1,0 +1,271 @@
+{
+  "workflow": "AGENT_CLIENT_RESPONSE_IA",
+  "description": "Test payloads for the Client Response AI Agent workflow",
+  "webhook_endpoint": "POST /webhook/agent/client-response",
+  "test_cases": [
+    {
+      "name": "Emergency - Water Leak (New Lead)",
+      "description": "Client reports urgent water leak, no existing lead_id",
+      "payload": {
+        "source": "email",
+        "client_message": "Bonjour, j'ai une fuite importante sous mon évier de cuisine. L'eau coule et je ne peux pas l'arrêter. Pouvez-vous intervenir rapidement ? Je suis à Delémont.",
+        "client_email": "urgent.client@example.ch",
+        "client_phone": "+41 79 123 45 67"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "URGENCE",
+        "confidence": ">= 0.9",
+        "suggested_action": "RAPPEL_URGENT",
+        "requires_visit": true,
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "urgence",
+          "rapide",
+          "recontacter"
+        ]
+      }
+    },
+    {
+      "name": "Quote Request - Bathroom Renovation (New Lead)",
+      "description": "Client requests quote for bathroom renovation",
+      "payload": {
+        "source": "form",
+        "client_message": "Bonjour, je souhaite rénover ma salle de bain complète (douche, lavabo, WC). Pouvez-vous me faire un devis ? Merci",
+        "client_email": "renovation@example.ch",
+        "client_phone": "079 234 56 78"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "DEVIS",
+        "confidence": ">= 0.9",
+        "suggested_action": "RDV_DEVIS",
+        "requires_visit": true,
+        "requires_photos": true,
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "devis",
+          "visite",
+          "photos"
+        ]
+      }
+    },
+    {
+      "name": "Simple Question - Service Area",
+      "description": "Client asks about service coverage",
+      "payload": {
+        "source": "whatsapp",
+        "client_message": "Bonjour, intervenez-vous aussi dans le secteur de Porrentruy ?",
+        "client_phone": "+41 32 456 78 90"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "QUESTION",
+        "confidence": ">= 0.85",
+        "suggested_action": "REPONSE_EMAIL",
+        "requires_visit": false,
+        "requires_photos": false,
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "Porrentruy",
+          "Jura"
+        ]
+      }
+    },
+    {
+      "name": "Thank You Message",
+      "description": "Client sends positive feedback after intervention",
+      "payload": {
+        "source": "email",
+        "lead_id": "abc123def456",
+        "client_message": "Merci beaucoup pour l'intervention d'hier, le technicien était très professionnel et le travail est impeccable !",
+        "client_email": "satisfied@example.ch"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "REMERCIEMENT",
+        "confidence": ">= 0.95",
+        "suggested_action": "AUCUNE",
+        "requires_visit": false,
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "merci",
+          "avis",
+          "Google"
+        ]
+      }
+    },
+    {
+      "name": "Complaint - Persistent Issue",
+      "description": "Client complains about ongoing problem after intervention",
+      "payload": {
+        "source": "email",
+        "lead_id": "xyz789abc123",
+        "client_message": "Bonjour, le technicien est passé il y a 3 jours mais j'ai toujours un bruit bizarre dans les tuyaux. Ce n'est pas normal.",
+        "client_email": "complaint@example.ch",
+        "client_phone": "079 345 67 89"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "RECLAMATION",
+        "confidence": ">= 0.85",
+        "suggested_action": "RAPPEL_URGENT",
+        "requires_visit": true,
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "désolés",
+          "rapidement",
+          "responsable"
+        ],
+        "internal_notes_contains": [
+          "ATTENTION",
+          "insatisfait"
+        ]
+      }
+    },
+    {
+      "name": "Winter Heating Emergency (Existing Lead)",
+      "description": "Existing client with heating failure in winter",
+      "payload": {
+        "source": "whatsapp",
+        "lead_id": "winter2024abc",
+        "client_message": "Urgent ! Ma chaudière ne fonctionne plus et il fait très froid. J'ai des enfants à la maison.",
+        "client_phone": "+41 79 456 78 90"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "URGENCE",
+        "confidence": ">= 0.95",
+        "suggested_action": "RAPPEL_URGENT",
+        "requires_visit": true,
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "urgence",
+          "priorité",
+          "chauffage"
+        ]
+      }
+    },
+    {
+      "name": "Price Inquiry",
+      "description": "Client asks for specific pricing",
+      "payload": {
+        "source": "email",
+        "client_message": "Bonjour, combien coûte le remplacement d'un chauffe-eau de 200 litres ?",
+        "client_email": "price@example.ch"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "DEVIS",
+        "confidence": ">= 0.8",
+        "suggested_action": "RDV_DEVIS",
+        "requires_visit": true,
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "devis",
+          "visite",
+          "évaluer"
+        ],
+        "draft_reply_should_not_contain": [
+          "CHF",
+          "francs",
+          "prix"
+        ],
+        "internal_notes_contains": [
+          "chauffe-eau",
+          "200 litres"
+        ]
+      }
+    },
+    {
+      "name": "Missing Client Message (Validation Error)",
+      "description": "Request with missing client_message should fail validation",
+      "payload": {
+        "source": "email",
+        "client_email": "test@example.ch"
+      },
+      "expected_result": {
+        "ok": false,
+        "error": "Validation failed",
+        "message": "client_message is required",
+        "needs_validation": false,
+        "http_status": 400
+      }
+    },
+    {
+      "name": "Minimal Valid Request",
+      "description": "Request with only client_message (minimum required)",
+      "payload": {
+        "client_message": "Bonjour, j'ai besoin d'un plombier."
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "AUTRE",
+        "suggested_action": "REPONSE_EMAIL",
+        "needs_validation": true,
+        "lead_id": "generated_automatically",
+        "source": "webhook"
+      }
+    },
+    {
+      "name": "Follow-up on Quote (Existing Lead)",
+      "description": "Client follows up on previously requested quote",
+      "payload": {
+        "source": "email",
+        "lead_id": "quote2024xyz",
+        "client_message": "Bonjour, je vous ai contacté il y a une semaine pour un devis de salle de bain. Avez-vous pu l'établir ?",
+        "client_email": "followup@example.ch"
+      },
+      "expected_result": {
+        "ok": true,
+        "intent": "QUESTION",
+        "confidence": ">= 0.8",
+        "suggested_action": "REPONSE_EMAIL",
+        "needs_validation": true,
+        "draft_reply_contains": [
+          "devis",
+          "responsable"
+        ],
+        "internal_notes_contains": [
+          "suivi",
+          "relance"
+        ]
+      }
+    }
+  ],
+  "notes": {
+    "testing_instructions": [
+      "Import AGENT_CLIENT_RESPONSE_IA.json into n8n",
+      "Configure credentials: ICS OpenAI, ICS Google Sheets",
+      "Set environment variables: GOOGLE_SHEETS_ID, ICS_PHONE, ICS_WEBSITE, ICS_EMAIL, GOOGLE_REVIEW_URL",
+      "Activate the workflow",
+      "Use curl or Postman to POST test payloads to /webhook/agent/client-response",
+      "Verify webhook response matches expected_result",
+      "Check Google Sheets Logs tab for DRAFT_RESPONSE entries",
+      "For existing lead tests, first create leads with matching lead_id in Google Sheets Leads tab"
+    ],
+    "validation_checklist": [
+      "✅ Webhook returns JSON with ok: true",
+      "✅ draft_reply is professionally written in Swiss French",
+      "✅ draft_reply uses vouvoiement (vous)",
+      "✅ draft_reply does NOT contain specific prices",
+      "✅ draft_reply does NOT promise intervention dates",
+      "✅ Placeholders [PHONE], [WEBSITE], [EMAIL], [GOOGLE_REVIEW_URL] are replaced",
+      "✅ intent is correctly classified",
+      "✅ confidence score is between 0.0 and 1.0",
+      "✅ suggested_action is appropriate for intent",
+      "✅ requires_photos/requires_visit flags are logical",
+      "✅ internal_notes provide context for manager",
+      "✅ needs_validation is always true",
+      "✅ New leads are created in Google Sheets with status NEW",
+      "✅ Existing leads are loaded correctly",
+      "✅ All actions logged to Google Sheets Logs tab with action=DRAFT_RESPONSE",
+      "✅ Error cases return 400 status with ok: false"
+    ]
+  },
+  "curl_examples": {
+    "emergency": "curl -X POST https://your-n8n-instance.com/webhook/agent/client-response \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"source\":\"email\",\"client_message\":\"Fuite d'eau urgente!\",\"client_email\":\"test@example.ch\",\"client_phone\":\"+41791234567\"}'",
+    "quote_request": "curl -X POST https://your-n8n-instance.com/webhook/agent/client-response \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"source\":\"form\",\"client_message\":\"Je souhaite un devis pour rénovation salle de bain\",\"client_email\":\"devis@example.ch\"}'",
+    "existing_lead": "curl -X POST https://your-n8n-instance.com/webhook/agent/client-response \\\n  -H 'Content-Type: application/json' \\\n  -d '{\"source\":\"email\",\"lead_id\":\"abc123def456\",\"client_message\":\"Merci pour votre travail!\",\"client_email\":\"client@example.ch\"}'"
+  }
+}
