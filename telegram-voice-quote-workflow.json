@@ -1,0 +1,556 @@
+{
+  "name": "Telegram Voice Quote Generator with Price Control",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ]
+      },
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "boolean": [
+            {
+              "value1": "={{ !!$json.message.voice }}",
+              "value2": true
+            }
+          ]
+        }
+      },
+      "name": "IF Voice?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "operation": "get",
+        "fileId": "={{ $json.message.voice.file_id }}",
+        "binaryProperty": "data"
+      },
+      "name": "Telegram Download Voice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        680,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "transcribe",
+        "options": {}
+      },
+      "name": "OpenAI Transcribe Voice",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [
+        900,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "message_text",
+              "value": "={{ $json.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set Voice Text",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "values": {
+          "string": [
+            {
+              "name": "message_text",
+              "value": "={{ $json.message.text }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Set Text Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 2,
+      "position": [
+        680,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "name": "Merge Input",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 2.1,
+      "position": [
+        1340,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst output = [];\n\nfor (const item of items) {\n  const msg = item.json.message || item.json;\n  const messageText = item.json.message_text || '';\n  const chatId = msg.chat?.id || msg.from?.id;\n  const telegramUserId = msg.from?.id || '';\n  \n  const now = new Date();\n  const requestId = `${now.getTime()}-${Math.floor(Math.random()*10000)}`;\n  const todayIso = now.toISOString().split('T')[0];\n  const docNumber = `DV-${now.toISOString().replace(/[-:]/g, '').split('.')[0].replace('T', '-')}`;\n  \n  output.push({\n    json: {\n      request_id: requestId,\n      chat_id: chatId,\n      telegram_user_id: telegramUserId.toString(),\n      message_text: messageText.trim(),\n      language: 'fr',\n      doc_type: 'devis',\n      doc_number: docNumber,\n      today_iso: todayIso,\n      subject_line: `Devis - Client ${telegramUserId} - ${todayIso}`,\n      original_message: msg\n    }\n  });\n}\n\nreturn output;"
+      },
+      "name": "Normalize Input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "readOrAppendSheet",
+        "documentId": "={{ $env.GSHEET_ID }}",
+        "sheetName": "CRM_Clients",
+        "filtersUI": {
+          "filterValues": [
+            {
+              "lookupColumn": "telegram_user_id",
+              "lookupValue": "={{ $json.telegram_user_id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Lookup Client CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        1780,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst output = [];\n\nfor (const item of items) {\n  const prevData = $node['Normalize Input'].json;\n  const sheetRow = item.json;\n  \n  let clientFound = false;\n  let clientId = '';\n  let clientName = '';\n  let clientEmail = '';\n  let clientPhone = '';\n  let clientAddress = '';\n  \n  if (sheetRow && sheetRow.client_id) {\n    clientFound = true;\n    clientId = sheetRow.client_id || '';\n    clientName = sheetRow.full_name || '';\n    clientEmail = sheetRow.email || '';\n    clientPhone = sheetRow.phone || '';\n    clientAddress = sheetRow.address || '';\n  }\n  \n  output.push({\n    json: {\n      ...prevData,\n      client_found: clientFound,\n      client_id: clientId,\n      client_name: clientName,\n      client_email: clientEmail,\n      client_phone: clientPhone,\n      client_address: clientAddress\n    }\n  });\n}\n\nif (output.length === 0) {\n  const prevData = $node['Normalize Input'].json;\n  output.push({\n    json: {\n      ...prevData,\n      client_found: false,\n      client_id: '',\n      client_name: '',\n      client_email: '',\n      client_phone: '',\n      client_address: ''\n    }\n  });\n}\n\nreturn output;"
+      },
+      "name": "Normalize Client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2000,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.client_email }}",
+              "operation": "isEmpty"
+            }
+          ]
+        }
+      },
+      "name": "IF Email Missing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        2220,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "=❌ Client non trouvé ou email manquant.\n\nPour générer le devis, j'ai besoin de l'adresse email du client.\n\nMerci de répondre avec le format:\nemail: client@domaine.ch",
+        "additionalFields": {}
+      },
+      "name": "Ask for Email",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        2440,
+        180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "readOrAppendSheet",
+        "documentId": "={{ $env.GSHEET_ID }}",
+        "sheetName": "Tarifs_Prestations",
+        "options": {
+          "returnAllMatches": true
+        }
+      },
+      "name": "Fetch Tariffs",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        2440,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst prevData = $node['Normalize Client'].json;\n\nconst tarifs = [];\nfor (const item of items) {\n  const row = item.json;\n  if (row.code && row.unit_price_chf) {\n    tarifs.push({\n      code: row.code,\n      category: row.category || '',\n      name: row.name || '',\n      unit: row.unit || 'forfait',\n      unit_price_chf: parseFloat(row.unit_price_chf) || 0,\n      description: row.description || ''\n    });\n  }\n}\n\nconst tarifsJson = JSON.stringify(tarifs, null, 2);\nconst tarifsText = tarifs.slice(0, 30).map(t => `${t.code}: ${t.name} - ${t.unit_price_chf} CHF/${t.unit}`).join('\\n');\n\nreturn [{\n  json: {\n    ...prevData,\n    tarifs_json: tarifsJson,\n    tarifs_text: tarifsText,\n    tarifs_count: tarifs.length\n  }\n}];"
+      },
+      "name": "Normalize Tariffs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2660,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "message",
+        "text": "=CONTEXTE:\nTu es un assistant qui génère des DEVIS (quotes) professionnels pour une entreprise suisse de services ICS (installation, climatisation, sanitaire).\n\nRÈGLE ABSOLUE DE PRIX:\n- Tu N'INVENTES JAMAIS de prix.\n- Tu utilises UNIQUEMENT les prix fournis dans TARIFS_JSON ci-dessous.\n- Si une prestation demandée n'existe pas dans TARIFS_JSON, ou si la quantité/unité n'est pas claire, tu NE génères PAS le devis.\n- Dans ce cas, tu retournes un HTML qui commence par <h2>QUESTIONS_PATRON</h2> suivi d'une liste <ul> des questions à poser au patron.\n\nFORMAT DE SORTIE:\n- HTML pur (pas de markdown, pas de ```html).\n- Structure:\n  <h1>DEVIS N° {{ $('Normalize Client').item.json.doc_number }}</h1>\n  <p>Date: {{ $('Normalize Client').item.json.today_iso }}</p>\n  <p>Validité: 30 jours</p>\n  \n  <h2>Client</h2>\n  <p>{{ $json.client_name }}<br>{{ $json.client_address }}<br>Email: {{ $json.client_email }}<br>Tél: {{ $json.client_phone }}</p>\n  \n  <h2>Prestations</h2>\n  <table border=\"1\" cellpadding=\"8\" cellspacing=\"0\" style=\"border-collapse:collapse;width:100%;\">\n    <thead>\n      <tr>\n        <th>Désignation</th>\n        <th>Unité</th>\n        <th>Quantité</th>\n        <th>Prix unitaire CHF</th>\n        <th>Total CHF</th>\n      </tr>\n    </thead>\n    <tbody>\n      <!-- lignes de prestations -->\n    </tbody>\n  </table>\n  \n  <p style=\"text-align:right;\"><strong>Total HT: XXX CHF</strong></p>\n  <p style=\"text-align:right;\"><strong>TVA 8.1%: XXX CHF</strong></p>\n  <p style=\"text-align:right;\"><strong>Total TTC: XXX CHF</strong></p>\n  \n  <h2>Conditions</h2>\n  <p>Paiement: 30 jours net. Devis valable 30 jours.</p>\n\nDEMANDE CLIENT:\n{{ $json.message_text }}\n\nCLIENT INFO:\nNom: {{ $json.client_name }}\nEmail: {{ $json.client_email }}\nAdresse: {{ $json.client_address }}\nTél: {{ $json.client_phone }}\n\nTARIFS_JSON (UTILISE UNIQUEMENT CES PRIX):\n{{ $json.tarifs_json }}\n\nGénère maintenant le devis HTML complet, ou retourne <h2>QUESTIONS_PATRON</h2> si tu manques d'informations.",
+        "options": {
+          "systemMessage": "Tu es un assistant de génération de devis suisse. Tu utilises UNIQUEMENT les prix fournis. Si une prestation ou quantité manque, tu poses des questions au lieu de deviner."
+        }
+      },
+      "name": "Generate Quote LLM",
+      "type": "n8n-nodes-base.openAi",
+      "typeVersion": 1.3,
+      "position": [
+        2880,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{ $json.message.content }}",
+              "operation": "contains",
+              "value2": "QUESTIONS_PATRON"
+            }
+          ]
+        }
+      },
+      "name": "IF Questions?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 1,
+      "position": [
+        3100,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Normalize Client').item.json.chat_id }}",
+        "text": "=⚠️ Informations manquantes pour générer le devis.\n\n{{ $json.message.content.replace(/<[^>]*>/g, '\\n') }}",
+        "additionalFields": {}
+      },
+      "name": "Send Questions",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        3320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Normalize Client').item.json.client_email }}",
+        "subject": "={{ $('Normalize Client').item.json.subject_line }}",
+        "message": "={{ $json.message.content }}",
+        "options": {
+          "appendAttribution": false,
+          "ccList": "",
+          "bccList": ""
+        }
+      },
+      "name": "Send Email Quote",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3320,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Normalize Client').item.json.chat_id }}",
+        "text": "=✅ Devis envoyé avec succès!\n\nClient: {{ $('Normalize Client').item.json.client_name }}\nEmail: {{ $('Normalize Client').item.json.client_email }}\nNuméro devis: {{ $('Normalize Client').item.json.doc_number }}",
+        "additionalFields": {}
+      },
+      "name": "Confirm Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.1,
+      "position": [
+        3540,
+        540
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": "={{ $env.GSHEET_ID }}",
+        "sheetName": "Documents_Log",
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "timestamp": "={{ $now.toISO() }}",
+            "doc_type": "={{ $('Normalize Client').item.json.doc_type }}",
+            "doc_number": "={{ $('Normalize Client').item.json.doc_number }}",
+            "client_id": "={{ $('Normalize Client').item.json.client_id }}",
+            "client_email": "={{ $('Normalize Client').item.json.client_email }}",
+            "subject": "={{ $('Normalize Client').item.json.subject_line }}",
+            "html_content": "={{ $('Generate Quote LLM').item.json.message.content }}"
+          }
+        },
+        "options": {}
+      },
+      "name": "Log to Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        3760,
+        540
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "IF Voice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Voice?": {
+      "main": [
+        [
+          {
+            "node": "Telegram Download Voice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Text Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Download Voice": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Transcribe Voice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Transcribe Voice": {
+      "main": [
+        [
+          {
+            "node": "Set Voice Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Voice Text": {
+      "main": [
+        [
+          {
+            "node": "Merge Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Text Message": {
+      "main": [
+        [
+          {
+            "node": "Merge Input",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Input": {
+      "main": [
+        [
+          {
+            "node": "Normalize Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Input": {
+      "main": [
+        [
+          {
+            "node": "Lookup Client CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lookup Client CRM": {
+      "main": [
+        [
+          {
+            "node": "Normalize Client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Client": {
+      "main": [
+        [
+          {
+            "node": "IF Email Missing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Email Missing?": {
+      "main": [
+        [
+          {
+            "node": "Ask for Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fetch Tariffs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Tariffs": {
+      "main": [
+        [
+          {
+            "node": "Normalize Tariffs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Tariffs": {
+      "main": [
+        [
+          {
+            "node": "Generate Quote LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Quote LLM": {
+      "main": [
+        [
+          {
+            "node": "IF Questions?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF Questions?": {
+      "main": [
+        [
+          {
+            "node": "Send Questions",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Email Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email Quote": {
+      "main": [
+        [
+          {
+            "node": "Confirm Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirm Telegram": {
+      "main": [
+        [
+          {
+            "node": "Log to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "tags": [],
+  "triggerCount": 0
+}
