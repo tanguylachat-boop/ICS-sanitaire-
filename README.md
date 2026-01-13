@@ -21,12 +21,13 @@
 
 ## Architecture Overview
 
-This system implements 4 AI agents orchestrated through n8n:
+This system implements 5 AI agents orchestrated through n8n:
 
 1. **Intake & Qualification Agent** - Normalizes leads, extracts structured data, asks follow-up questions
 2. **Dispatch & Prioritization Agent** - Classifies requests, computes urgency score, routes to human
 3. **Quote Assistant Agent** - Requests photos/info, generates pre-quote summaries, schedules reminders
-4. **Review/Satisfaction Agent** (optional) - Post-completion satisfaction surveys
+4. **Telegram Document Generator** - Generates professional quotes and invoices via Telegram with AI, converts to PDF, and sends via email
+5. **Review/Satisfaction Agent** (optional) - Post-completion satisfaction surveys
 
 **Data Store**: Google Sheets (easy setup, visual, SMB-friendly, scalable to 1000+ leads/month)
 
@@ -45,6 +46,7 @@ This system implements 4 AI agents orchestrated through n8n:
 │   ├── ICS_Lead_Intake_Qualification.json      # Main intake workflow
 │   ├── ICS_Dispatch_Notify.json                # Dispatch & routing workflow
 │   ├── ICS_Quote_Assistant_Followups.json      # Quote handling + reminders
+│   ├── ICS_Telegram_Document_Generator.json    # Telegram quote/invoice generator
 │   └── ICS_Error_Handler_Alerts.json           # Error handling & logging
 ├── prompts/
 │   ├── qualification_agent.md          # Qualification agent system prompt
@@ -57,7 +59,8 @@ This system implements 4 AI agents orchestrated through n8n:
 │   └── test_payloads.json              # 3 realistic test scenarios
 └── docs/
     ├── demo_script.md                  # 5-minute demo walkthrough
-    └── production_checklist.md         # Production readiness checklist
+    ├── production_checklist.md         # Production readiness checklist
+    └── Telegram_Document_Generator_Guide.md  # Telegram document generator guide
 ```
 
 ---
@@ -182,6 +185,7 @@ Refer to `data/sheets_schema.md` for exact column structure.
    - `workflows/ICS_Lead_Intake_Qualification.json`
    - `workflows/ICS_Dispatch_Notify.json`
    - `workflows/ICS_Quote_Assistant_Followups.json`
+   - `workflows/ICS_Telegram_Document_Generator.json`
 
 4. For each workflow:
    - Open the workflow
@@ -253,6 +257,41 @@ After activating the **ICS_Lead_Intake_Qualification** workflow:
 - **Owner updates status in Google Sheet**:
   - `NEW` → `IN_PROGRESS` → `COMPLETED` → `CLOSED`
 - **Owner can manually trigger quote flow** by setting status to `QUOTE`
+
+### Telegram Document Generator
+
+The **ICS_Telegram_Document_Generator** workflow enables rapid document generation via Telegram:
+
+**How it works:**
+1. Owner sends a message to the Telegram bot requesting a quote or invoice
+2. The bot detects the document type based on keywords ("devis", "facture")
+3. Bot retrieves client information from the CRM (Google Sheets)
+4. AI agent generates a professional document in French
+5. Document is converted to PDF with professional styling
+6. PDF is sent to the client via Gmail
+7. Confirmation is sent back to owner on Telegram
+
+**Usage examples:**
+
+```
+# Request a quote
+"Bonjour, je voudrais un devis pour l'installation
+d'une nouvelle chaudière à gaz pour le client Jean Dupont."
+
+# Request an invoice
+"Pouvez-vous générer la facture pour les travaux
+de réparation effectués chez Marie Martin ?"
+```
+
+**Key features:**
+- ✅ Automatic client lookup from CRM
+- ✅ AI-powered document generation (GPT-4o)
+- ✅ Professional PDF formatting
+- ✅ Automatic email delivery
+- ✅ Telegram confirmation
+- ✅ Full audit trail in Google Sheets
+
+For detailed documentation, see `docs/Telegram_Document_Generator_Guide.md`.
 
 ---
 
