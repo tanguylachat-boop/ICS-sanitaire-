@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Devis</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      font-size: 11pt;
+      color: #000;
+      margin: 30px;
+    }
+    .header {
+      border-bottom: 2px solid #000;
+      padding-bottom: 15px;
+      margin-bottom: 30px;
+    }
+    .company {
+      font-size: 16pt;
+      font-weight: bold;
+      margin-bottom: 5px;
+    }
+    .title {
+      font-size: 20pt;
+      font-weight: bold;
+      text-align: center;
+      margin: 30px 0;
+    }
+    .section {
+      margin: 20px 0;
+    }
+    .label {
+      font-weight: bold;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+    }
+    th {
+      background: #333;
+      color: #fff;
+      padding: 10px;
+      text-align: left;
+      font-size: 10pt;
+    }
+    td {
+      padding: 8px;
+      border-bottom: 1px solid #ccc;
+      font-size: 10pt;
+    }
+    .right {
+      text-align: right;
+    }
+    .center {
+      text-align: center;
+    }
+    .total {
+      font-size: 14pt;
+      font-weight: bold;
+      margin-top: 20px;
+      text-align: right;
+    }
+    .footer {
+      margin-top: 40px;
+      padding-top: 15px;
+      border-top: 1px solid #ccc;
+      font-size: 9pt;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="header">
+    <div class="company">ICS Chauffage &amp; Sanitaire</div>
+    <div>Grand-Rue 9, 2606 Corgemont, Suisse</div>
+    <div>Tel: +41 79 674 53 19 - Email: douvemike@gmail.com</div>
+  </div>
+
+  <div class="title">DEVIS No {{quote_number}}</div>
+
+  <div class="section">
+    <div><span class="label">Date:</span> {{quote_date}}</div>
+    <div><span class="label">Validite:</span> {{validity_days}} jours</div>
+  </div>
+
+  <div class="section">
+    <div class="label">Client:</div>
+    <div>{{client_name}}</div>
+    <div>{{client_address}}</div>
+    <div>{{client_postal_code}} {{client_city}}</div>
+    {{#if client_phone}}<div>Tel: {{client_phone}}</div>{{/if}}
+    {{#if client_email}}<div>Email: {{client_email}}</div>{{/if}}
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Description</th>
+        <th class="center">Qte</th>
+        <th class="center">Unite</th>
+        <th class="right">Prix Unit.</th>
+        <th class="right">Total CHF</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{#each items}}
+      <tr>
+        <td>{{this.name}}</td>
+        <td class="center">{{this.quantity}}</td>
+        <td class="center">{{this.unit}}</td>
+        <td class="right">{{this.unit_price}}</td>
+        <td class="right">{{this.total_price}}</td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+
+  <div class="section">
+    <div class="right">Sous-total HT: CHF {{subtotal_ht}}</div>
+    <div class="right">TVA ({{tva_rate}}%): CHF {{tva_amount}}</div>
+    <div class="total">TOTAL TTC: CHF {{total_ttc}}</div>
+  </div>
+
+  <div class="section">
+    <div class="label">Conditions:</div>
+    <div>- Acompte de 30% a la commande</div>
+    <div>- Solde a la fin des travaux</div>
+    <div>- Delai d'execution: {{execution_delay}}</div>
+    <div>- Garantie 2 ans sur la main-d'oeuvre</div>
+  </div>
+
+  {{#if notes}}
+  <div class="section">
+    <div class="label">Remarques:</div>
+    <div>{{notes}}</div>
+  </div>
+  {{/if}}
+
+  <div class="footer">
+    ICS Chauffage &amp; Sanitaire - Mike Douve - www.sanitaire-jura.ch
+  </div>
+
+</body>
+</html>

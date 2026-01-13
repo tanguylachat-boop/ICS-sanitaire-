@@ -1,0 +1,100 @@
+{
+  "quote_number": "DEVIS-2026-001",
+  "quote_date": "13.01.2026",
+  "validity_days": "30",
+  "client_name": "Jean Dupont",
+  "client_company": "Dupont SA",
+  "client_address": "Rue de la Gare 15",
+  "client_postal_code": "2735",
+  "client_city": "Malleray",
+  "client_phone": "+41 32 123 45 67",
+  "client_email": "jean.dupont@example.com",
+  "items": [
+    {
+      "name": "Renovation complete salle de bain",
+      "description": "Demontage existant, pose carrelage mur et sol, installation sanitaires",
+      "quantity": "1",
+      "unit": "forfait",
+      "unit_price": "12500.00",
+      "total_price": "12500.00"
+    },
+    {
+      "name": "Robinetterie premium Grohe",
+      "description": "Mitigeur lavabo + mitigeur douche thermostatique",
+      "quantity": "2",
+      "unit": "pc",
+      "unit_price": "450.00",
+      "total_price": "900.00"
+    },
+    {
+      "name": "Receveur de douche extra-plat",
+      "description": "120x80cm en resine, blanc, avec bonde",
+      "quantity": "1",
+      "unit": "pc",
+      "unit_price": "650.00",
+      "total_price": "650.00"
+    },
+    {
+      "name": "WC suspendu avec bati-support",
+      "description": "Ensemble complet Geberit avec plaque de commande",
+      "quantity": "1",
+      "unit": "pc",
+      "unit_price": "1200.00",
+      "total_price": "1200.00"
+    },
+    {
+      "name": "Meuble vasque 80cm avec miroir",
+      "description": "2 tiroirs, blanc brillant, vasque ceramique integree",
+      "quantity": "1",
+      "unit": "pc",
+      "unit_price": "980.00",
+      "total_price": "980.00"
+    },
+    {
+      "name": "Carrelage mural 30x60cm",
+      "description": "Gres cerame effet marbre, pose comprise",
+      "quantity": "25",
+      "unit": "m2",
+      "unit_price": "85.00",
+      "total_price": "2125.00"
+    },
+    {
+      "name": "Carrelage sol 60x60cm",
+      "description": "Gres cerame antiderapant, pose comprise",
+      "quantity": "12",
+      "unit": "m2",
+      "unit_price": "95.00",
+      "total_price": "1140.00"
+    },
+    {
+      "name": "Plomberie et evacuation",
+      "description": "Modification reseau eau chaude/froide et evacuations",
+      "quantity": "1",
+      "unit": "forfait",
+      "unit_price": "2800.00",
+      "total_price": "2800.00"
+    },
+    {
+      "name": "Electricite",
+      "description": "Points lumineux, prises, ventilation",
+      "quantity": "1",
+      "unit": "forfait",
+      "unit_price": "1200.00",
+      "total_price": "1200.00"
+    },
+    {
+      "name": "Peinture plafond",
+      "description": "2 couches, blanc mat",
+      "quantity": "12",
+      "unit": "m2",
+      "unit_price": "35.00",
+      "total_price": "420.00"
+    }
+  ],
+  "subtotal_ht": "23915.00",
+  "tva_rate": "7.7",
+  "tva_amount": "1841.46",
+  "total_ttc": "25756.46",
+  "execution_delay": "3 a 4 semaines apres acceptation du devis",
+  "notes": "Les travaux necessitent un acces permanent a l'eau et a l'electricite. Prevoir une salle de bain de secours pendant la duree des travaux. Le mobilier et les accessoires seront proteges. Evacuation des gravats incluse."
+}

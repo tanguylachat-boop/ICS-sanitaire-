@@ -1,0 +1,170 @@
+{
+  "name": "ICS PDF Quote Generator - Example",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-quote-pdf",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 1,
+      "position": [250, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Prepare quote data for APITemplate.io\nconst input = items[0].json;\n\n// Calculate item totals\nconst itemsWithTotals = input.items.map(item => {\n  const total = parseFloat(item.quantity) * parseFloat(item.unit_price);\n  return {\n    ...item,\n    total_price: total.toFixed(2)\n  };\n});\n\n// Calculate totals\nconst subtotalHT = itemsWithTotals.reduce((sum, item) => {\n  return sum + parseFloat(item.total_price);\n}, 0);\n\nconst tvaRate = 7.7;\nconst tvaAmount = subtotalHT * (tvaRate / 100);\nconst totalTTC = subtotalHT + tvaAmount;\n\n// Format date\nconst now = new Date();\nconst day = String(now.getDate()).padStart(2, '0');\nconst month = String(now.getMonth() + 1).padStart(2, '0');\nconst year = now.getFullYear();\nconst dateFormatted = `${day}.${month}.${year}`;\n\n// Generate quote number\nconst random = Math.floor(Math.random() * 1000).toString().padStart(3, '0');\nconst quoteNumber = `DEVIS-${year}${month}${day}-${random}`;\n\n// Prepare final data\nreturn [{\n  json: {\n    quote_number: input.quote_number || quoteNumber,\n    quote_date: input.quote_date || dateFormatted,\n    validity_days: input.validity_days || '30',\n    \n    client_name: input.client_name,\n    client_company: input.client_company || '',\n    client_address: input.client_address,\n    client_postal_code: input.client_postal_code,\n    client_city: input.client_city,\n    client_phone: input.client_phone || '',\n    client_email: input.client_email || '',\n    \n    items: itemsWithTotals,\n    \n    subtotal_ht: subtotalHT.toFixed(2),\n    tva_rate: tvaRate.toFixed(1),\n    tva_amount: tvaAmount.toFixed(2),\n    total_ttc: totalTTC.toFixed(2),\n    \n    execution_delay: input.execution_delay || '2 a 3 semaines apres acceptation du devis',\n    notes: input.notes || ''\n  }\n}];"
+      },
+      "name": "Prepare Quote Data",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [450, 300]
+    },
+    {
+      "parameters": {
+        "url": "https://api.apitemplate.io/v2/create-pdf",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-KEY",
+              "value": "={{ $credentials.apiKey }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParametersJson": "={\n  \"template_id\": \"YOUR_TEMPLATE_ID_HERE\",\n  \"data\": {{ $json }}\n}",
+        "options": {}
+      },
+      "name": "Generate PDF - APITemplate",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [650, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "1",
+          "name": "APITemplate.io API Key"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "functionCode": "// Extract PDF info from APITemplate response\nconst response = items[0].json;\n\nreturn [{\n  json: {\n    success: true,\n    pdf_url: response.download_url,\n    pdf_expires_at: response.download_url_expires_at,\n    transaction_ref: response.transaction_ref,\n    status: response.status,\n    message: 'PDF generated successfully'\n  }\n}];"
+      },
+      "name": "Format Response",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [850, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}"
+      },
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1050, 300]
+    },
+    {
+      "parameters": {
+        "functionCode": "// Handle errors gracefully\nconst error = items[0].json.error || items[0].json;\n\nreturn [{\n  json: {\n    success: false,\n    error: error.message || 'An error occurred',\n    details: error\n  }\n}];"
+      },
+      "name": "Handle Error",
+      "type": "n8n-nodes-base.function",
+      "typeVersion": 1,
+      "position": [850, 500]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "responseCode": 500
+      },
+      "name": "Respond with Error",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [1050, 500]
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Prepare Quote Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Quote Data": {
+      "main": [
+        [
+          {
+            "node": "Generate PDF - APITemplate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate PDF - APITemplate": {
+      "main": [
+        [
+          {
+            "node": "Format Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Response": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate PDF - APITemplate": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Handle Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Handle Error": {
+      "main": [
+        [
+          {
+            "node": "Respond with Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

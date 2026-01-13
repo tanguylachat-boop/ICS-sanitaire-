@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <title>Devis - ICS Chauffage &amp; Sanitaire</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      font-size: 11pt;
+      line-height: 1.5;
+      color: #333;
+      background: #fff;
+      padding: 30px;
+    }
+
+    .container {
+      max-width: 800px;
+      margin: 0 auto;
+      background: #fff;
+    }
+
+    .header {
+      display: table;
+      width: 100%;
+      margin-bottom: 40px;
+      border-bottom: 3px solid #2c5aa0;
+      padding-bottom: 20px;
+    }
+
+    .header-left {
+      display: table-cell;
+      width: 50%;
+      vertical-align: top;
+    }
+
+    .header-right {
+      display: table-cell;
+      width: 50%;
+      vertical-align: top;
+      text-align: right;
+    }
+
+    .company-name {
+      font-size: 20pt;
+      font-weight: bold;
+      color: #2c5aa0;
+      margin-bottom: 10px;
+    }
+
+    .company-info {
+      font-size: 10pt;
+      line-height: 1.6;
+      color: #555;
+    }
+
+    .quote-title {
+      font-size: 24pt;
+      font-weight: bold;
+      color: #2c5aa0;
+      text-align: right;
+      margin-top: 10px;
+    }
+
+    .quote-meta {
+      text-align: right;
+      font-size: 10pt;
+      color: #666;
+      margin-top: 10px;
+    }
+
+    .client-section {
+      margin: 30px 0;
+      padding: 15px;
+      background: #f5f5f5;
+      border-left: 4px solid #2c5aa0;
+    }
+
+    .client-title {
+      font-size: 12pt;
+      font-weight: bold;
+      color: #2c5aa0;
+      margin-bottom: 10px;
+    }
+
+    .client-info {
+      font-size: 10pt;
+      line-height: 1.6;
+    }
+
+    .items-section {
+      margin: 30px 0;
+    }
+
+    .items-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 20px 0;
+    }
+
+    .items-table thead {
+      background: #2c5aa0;
+      color: #fff;
+    }
+
+    .items-table th {
+      padding: 12px 8px;
+      text-align: left;
+      font-size: 10pt;
+      font-weight: bold;
+    }
+
+    .items-table th.text-right {
+      text-align: right;
+    }
+
+    .items-table th.text-center {
+      text-align: center;
+    }
+
+    .items-table td {
+      padding: 10px 8px;
+      border-bottom: 1px solid #ddd;
+      font-size: 10pt;
+    }
+
+    .items-table td.text-right {
+      text-align: right;
+    }
+
+    .items-table td.text-center {
+      text-align: center;
+    }
+
+    .items-table tbody tr:hover {
+      background: #f9f9f9;
+    }
+
+    .item-description {
+      color: #666;
+      font-size: 9pt;
+      margin-top: 3px;
+    }
+
+    .totals-section {
+      margin: 30px 0;
+      text-align: right;
+    }
+
+    .totals-table {
+      display: inline-block;
+      min-width: 300px;
+    }
+
+    .total-row {
+      display: table;
+      width: 100%;
+      padding: 8px 0;
+      border-bottom: 1px solid #ddd;
+    }
+
+    .total-row.total-final {
+      border-bottom: none;
+      border-top: 3px solid #2c5aa0;
+      padding-top: 12px;
+      margin-top: 5px;
+      font-size: 14pt;
+      font-weight: bold;
+      color: #2c5aa0;
+    }
+
+    .total-label {
+      display: table-cell;
+      text-align: left;
+      padding-right: 20px;
+      font-size: 11pt;
+    }
+
+    .total-value {
+      display: table-cell;
+      text-align: right;
+      font-weight: bold;
+      font-size: 11pt;
+    }
+
+    .conditions-section {
+      margin: 40px 0 30px 0;
+      padding: 20px;
+      background: #f9f9f9;
+      border: 1px solid #ddd;
+    }
+
+    .conditions-title {
+      font-size: 12pt;
+      font-weight: bold;
+      color: #2c5aa0;
+      margin-bottom: 15px;
+    }
+
+    .conditions-text {
+      font-size: 10pt;
+      line-height: 1.7;
+      color: #555;
+    }
+
+    .conditions-text p {
+      margin-bottom: 10px;
+    }
+
+    .conditions-list {
+      margin: 10px 0 10px 20px;
+      list-style: disc;
+    }
+
+    .conditions-list li {
+      margin-bottom: 5px;
+    }
+
+    .footer {
+      margin-top: 50px;
+      padding-top: 20px;
+      border-top: 2px solid #ddd;
+      text-align: center;
+      font-size: 9pt;
+      color: #777;
+    }
+
+    .footer-contact {
+      margin-bottom: 10px;
+    }
+
+    .footer-legal {
+      font-size: 8pt;
+      color: #999;
+      margin-top: 10px;
+    }
+
+    .highlight {
+      color: #2c5aa0;
+      font-weight: bold;
+    }
+
+    .text-bold {
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+
+    <div class="header">
+      <div class="header-left">
+        <div class="company-name">ICS Chauffage &amp; Sanitaire</div>
+        <div class="company-info">
+          Grand-Rue 9<br>
+          2606 Corgemont<br>
+          Suisse<br>
+          <br>
+          Tel: +41 79 674 53 19<br>
+          Email: douvemike@gmail.com<br>
+          Web: www.sanitaire-jura.ch
+        </div>
+      </div>
+      <div class="header-right">
+        <div class="quote-title">DEVIS</div>
+        <div class="quote-meta">
+          <strong>No:</strong> {{quote_number}}<br>
+          <strong>Date:</strong> {{quote_date}}<br>
+          <strong>Validite:</strong> {{validity_days}} jours
+        </div>
+      </div>
+    </div>
+
+    <div class="client-section">
+      <div class="client-title">Client</div>
+      <div class="client-info">
+        <strong>{{client_name}}</strong><br>
+        {{#if client_company}}{{client_company}}<br>{{/if}}
+        {{client_address}}<br>
+        {{client_postal_code}} {{client_city}}<br>
+        {{#if client_phone}}<br>Tel: {{client_phone}}{{/if}}<br>
+        {{#if client_email}}Email: {{client_email}}{{/if}}
+      </div>
+    </div>
+
+    <div class="items-section">
+      <table class="items-table">
+        <thead>
+          <tr>
+            <th style="width: 50%;">Description</th>
+            <th class="text-center" style="width: 10%;">Qte</th>
+            <th class="text-center" style="width: 10%;">Unite</th>
+            <th class="text-right" style="width: 15%;">Prix Unit. CHF</th>
+            <th class="text-right" style="width: 15%;">Total CHF</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{#each items}}
+          <tr>
+            <td>
+              <div class="text-bold">{{this.name}}</div>
+              {{#if this.description}}
+              <div class="item-description">{{this.description}}</div>
+              {{/if}}
+            </td>
+            <td class="text-center">{{this.quantity}}</td>
+            <td class="text-center">{{this.unit}}</td>
+            <td class="text-right">{{this.unit_price}}</td>
+            <td class="text-right">{{this.total_price}}</td>
+          </tr>
+          {{/each}}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="totals-section">
+      <div class="totals-table">
+        <div class="total-row">
+          <div class="total-label">Sous-total HT</div>
+          <div class="total-value">CHF {{subtotal_ht}}</div>
+        </div>
+        <div class="total-row">
+          <div class="total-label">TVA ({{tva_rate}}%)</div>
+          <div class="total-value">CHF {{tva_amount}}</div>
+        </div>
+        <div class="total-row total-final">
+          <div class="total-label">TOTAL TTC</div>
+          <div class="total-value">CHF {{total_ttc}}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="conditions-section">
+      <div class="conditions-title">Conditions et informations</div>
+      <div class="conditions-text">
+        <p><strong>Validite du devis:</strong> Ce devis est valable {{validity_days}} jours a compter de la date d'emission.</p>
+
+        <p><strong>Conditions de paiement:</strong></p>
+        <ul class="conditions-list">
+          <li>Acompte de 30% a la commande</li>
+          <li>Solde a la fin des travaux</li>
+          <li>Paiement par virement bancaire ou especes</li>
+        </ul>
+
+        <p><strong>Execution des travaux:</strong></p>
+        <ul class="conditions-list">
+          <li>Delai d'execution: {{execution_delay}}</li>
+          <li>Les travaux seront realises selon les regles de l'art</li>
+          <li>Garantie de 2 ans sur la main-d'oeuvre</li>
+          <li>Garantie constructeur sur le materiel fourni</li>
+        </ul>
+
+        <p><strong>Remarques:</strong><br>
+        {{#if notes}}{{notes}}{{else}}Aucune remarque particuliere.{{/if}}</p>
+
+        <p class="highlight">Devis gratuit et sans engagement. Une visite technique peut etre necessaire pour confirmation.</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <div class="footer-contact">
+        <strong>ICS Chauffage &amp; Sanitaire</strong> | Tel: +41 79 674 53 19 | Email: douvemike@gmail.com | www.sanitaire-jura.ch
+      </div>
+      <div class="footer-legal">
+        Mike Douve - Artisan qualifie - Jura et Jura-Bernois - Suisse
+      </div>
+    </div>
+
+  </div>
+</body>
+</html>
