@@ -1,0 +1,484 @@
+{
+  "vapi_test_payloads": [
+    {
+      "name": "Test 1 - Check Availability (Vérifier disponibilité agenda)",
+      "description": "L'agent vocal demande si un créneau est disponible dans le calendrier Google",
+      "function": "check_availability",
+      "expected_response": "Le créneau est libre/occupé",
+      "payload": {
+        "message": {
+          "type": "function-call",
+          "call": {
+            "id": "call-123-abc",
+            "orgId": "org-vapi-ics",
+            "createdAt": "2026-01-22T10:30:00.000Z",
+            "updatedAt": "2026-01-22T10:30:05.000Z"
+          },
+          "functionCall": {
+            "name": "check_availability",
+            "parameters": {
+              "date": "2026-01-25",
+              "time": "14:00"
+            }
+          },
+          "toolCalls": [
+            {
+              "id": "tool-call-001",
+              "type": "function",
+              "function": {
+                "name": "check_availability",
+                "arguments": "{\"date\": \"2026-01-25\", \"time\": \"14:00\"}"
+              }
+            }
+          ]
+        }
+      },
+      "curl_example": "curl -X POST https://your-n8n-instance.com/webhook/vapi-secretary \\\n  -H 'Content-Type: application/json' \\\n  -d @test_vapi_check_availability.json"
+    },
+    {
+      "name": "Test 2 - Log Intervention URGENCE (avec rappel client)",
+      "description": "L'agent vocal a pris un appel d'urgence et doit notifier le patron IMMÉDIATEMENT",
+      "function": "log_intervention",
+      "expected_behavior": [
+        "1. Enregistrement dans Google Sheets (onglet Interventions)",
+        "2. Email HTML envoyé au patron avec alerte ROUGE",
+        "3. PAS de RDV créé dans Calendar (rappel nécessaire)",
+        "4. Réponse Vapi confirmant l'enregistrement"
+      ],
+      "payload": {
+        "message": {
+          "type": "function-call",
+          "call": {
+            "id": "call-456-def",
+            "orgId": "org-vapi-ics",
+            "createdAt": "2026-01-22T11:15:00.000Z",
+            "updatedAt": "2026-01-22T11:15:30.000Z"
+          },
+          "functionCall": {
+            "name": "log_intervention",
+            "parameters": {
+              "nom": "Jean-Marc Dubois",
+              "telephone": "+41 79 456 78 90",
+              "ville": "Corgémont",
+              "adresse": "Rue de la Gare 12",
+              "type": "Urgence",
+              "resume": "Fuite d'eau importante au sous-sol depuis cette nuit. L'eau coule en continu du tuyau de chauffage. Client a dû couper l'arrivée d'eau principale. Besoin d'intervention urgente aujourd'hui si possible. La cave commence à être inondée.",
+              "rappel_necessaire": "Oui"
+            }
+          },
+          "toolCalls": [
+            {
+              "id": "tool-call-002",
+              "type": "function",
+              "function": {
+                "name": "log_intervention",
+                "arguments": "{\"nom\": \"Jean-Marc Dubois\", \"telephone\": \"+41 79 456 78 90\", \"ville\": \"Corgémont\", \"adresse\": \"Rue de la Gare 12\", \"type\": \"Urgence\", \"resume\": \"Fuite d'eau importante au sous-sol depuis cette nuit. L'eau coule en continu du tuyau de chauffage. Client a dû couper l'arrivée d'eau principale. Besoin d'intervention urgente aujourd'hui si possible. La cave commence à être inondée.\", \"rappel_necessaire\": \"Oui\"}"
+              }
+            }
+          ]
+        }
+      },
+      "expected_email": {
+        "subject": "[Urgence] - Jean-Marc Dubois - Corgémont",
+        "action_required": "🔴 Rappeler le client IMMÉDIATEMENT",
+        "phone_link": "tel:+41794567890"
+      }
+    },
+    {
+      "name": "Test 3 - Log Intervention DEVIS (RDV fixé, pas de rappel)",
+      "description": "L'agent vocal a fixé un RDV pour un devis, patron n'a rien à faire",
+      "function": "log_intervention",
+      "expected_behavior": [
+        "1. Enregistrement dans Google Sheets",
+        "2. Création d'un événement Google Calendar au créneau spécifié",
+        "3. Email HTML envoyé au patron avec alerte VERTE (aucune action requise)",
+        "4. Réponse Vapi confirmant l'enregistrement"
+      ],
+      "payload": {
+        "message": {
+          "type": "function-call",
+          "call": {
+            "id": "call-789-ghi",
+            "orgId": "org-vapi-ics",
+            "createdAt": "2026-01-22T12:00:00.000Z",
+            "updatedAt": "2026-01-22T12:00:45.000Z"
+          },
+          "functionCall": {
+            "name": "log_intervention",
+            "parameters": {
+              "nom": "Sophie Martin-Clerc",
+              "telephone": "+41 79 888 22 33",
+              "ville": "Courtelary",
+              "adresse": "Chemin des Prés 8",
+              "type": "Devis",
+              "resume": "Client souhaite rénover entièrement la salle de bain. Remplacer baignoire par douche italienne, refaire carrelages, installer meuble vasque double et WC suspendu Geberit. Surface environ 7m². RDV fixé le 25 janvier à 14h pour visite et prise de mesures.",
+              "rappel_necessaire": "Non",
+              "rdv_date": "2026-01-25",
+              "rdv_time": "14:00"
+            }
+          },
+          "toolCalls": [
+            {
+              "id": "tool-call-003",
+              "type": "function",
+              "function": {
+                "name": "log_intervention",
+                "arguments": "{\"nom\": \"Sophie Martin-Clerc\", \"telephone\": \"+41 79 888 22 33\", \"ville\": \"Courtelary\", \"adresse\": \"Chemin des Prés 8\", \"type\": \"Devis\", \"resume\": \"Client souhaite rénover entièrement la salle de bain. Remplacer baignoire par douche italienne, refaire carrelages, installer meuble vasque double et WC suspendu Geberit. Surface environ 7m². RDV fixé le 25 janvier à 14h pour visite et prise de mesures.\", \"rappel_necessaire\": \"Non\", \"rdv_date\": \"2026-01-25\", \"rdv_time\": \"14:00\"}"
+              }
+            }
+          ]
+        }
+      },
+      "expected_email": {
+        "subject": "[Devis] - Sophie Martin-Clerc - Courtelary",
+        "action_required": "✅ RDV fixé - Aucune action requise",
+        "calendar_event": "25/01/2026 à 14:00 - Sophie Martin-Clerc - Devis"
+      }
+    },
+    {
+      "name": "Test 4 - Check Client Status (Client existant)",
+      "description": "L'agent vocal cherche le statut d'un dossier client existant dans Google Sheets",
+      "function": "check_client_status",
+      "expected_response": "Le dossier est en cours de traitement / terminé / devis préparé",
+      "payload": {
+        "message": {
+          "type": "function-call",
+          "call": {
+            "id": "call-101-jkl",
+            "orgId": "org-vapi-ics",
+            "createdAt": "2026-01-22T13:30:00.000Z",
+            "updatedAt": "2026-01-22T13:30:10.000Z"
+          },
+          "functionCall": {
+            "name": "check_client_status",
+            "parameters": {
+              "telephone": "+41 79 456 78 90"
+            }
+          },
+          "toolCalls": [
+            {
+              "id": "tool-call-004",
+              "type": "function",
+              "function": {
+                "name": "check_client_status",
+                "arguments": "{\"telephone\": \"+41 79 456 78 90\"}"
+              }
+            }
+          ]
+        }
+      },
+      "note": "Ce test nécessite un numéro de téléphone existant dans l'onglet 'Leads' de Google Sheets"
+    },
+    {
+      "name": "Test 5 - Check Client Status (Nouveau client)",
+      "description": "L'agent vocal cherche le statut d'un client qui n'existe pas dans la base",
+      "function": "check_client_status",
+      "expected_response": "Aucun dossier trouvé. Il s'agit probablement d'un nouveau client.",
+      "payload": {
+        "message": {
+          "type": "function-call",
+          "call": {
+            "id": "call-202-mno",
+            "orgId": "org-vapi-ics",
+            "createdAt": "2026-01-22T14:00:00.000Z",
+            "updatedAt": "2026-01-22T14:00:08.000Z"
+          },
+          "functionCall": {
+            "name": "check_client_status",
+            "parameters": {
+              "telephone": "+41 79 999 99 99"
+            }
+          },
+          "toolCalls": [
+            {
+              "id": "tool-call-005",
+              "type": "function",
+              "function": {
+                "name": "check_client_status",
+                "arguments": "{\"telephone\": \"+41 79 999 99 99\"}"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Test 6 - Log Intervention ADMINISTRATIF (demande info)",
+      "description": "Appel administratif simple (pas d'urgence, pas de RDV)",
+      "function": "log_intervention",
+      "payload": {
+        "message": {
+          "type": "function-call",
+          "call": {
+            "id": "call-303-pqr",
+            "orgId": "org-vapi-ics",
+            "createdAt": "2026-01-22T15:00:00.000Z",
+            "updatedAt": "2026-01-22T15:00:15.000Z"
+          },
+          "functionCall": {
+            "name": "log_intervention",
+            "parameters": {
+              "nom": "Marie Lefebvre",
+              "telephone": "+41 79 111 22 33",
+              "ville": "Tramelan",
+              "adresse": "Route de Tramelan 45",
+              "type": "Administratif",
+              "resume": "Client demande des informations sur les subventions cantonales pour installation de pompe à chaleur. Souhaite être rappelé pour discuter des options et du processus de demande de subvention.",
+              "rappel_necessaire": "Oui"
+            }
+          },
+          "toolCalls": [
+            {
+              "id": "tool-call-006",
+              "type": "function",
+              "function": {
+                "name": "log_intervention",
+                "arguments": "{\"nom\": \"Marie Lefebvre\", \"telephone\": \"+41 79 111 22 33\", \"ville\": \"Tramelan\", \"adresse\": \"Route de Tramelan 45\", \"type\": \"Administratif\", \"resume\": \"Client demande des informations sur les subventions cantonales pour installation de pompe à chaleur. Souhaite être rappelé pour discuter des options et du processus de demande de subvention.\", \"rappel_necessaire\": \"Oui\"}"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "vapi_response_format": {
+    "description": "Format de réponse attendu par Vapi.ai pour tous les tool calls",
+    "structure": {
+      "results": [
+        {
+          "toolCallId": "string (ID du tool call reçu)",
+          "result": "string (Texte que l'IA dira au client)"
+        }
+      ]
+    },
+    "examples": {
+      "check_availability_libre": {
+        "results": [
+          {
+            "toolCallId": "tool-call-001",
+            "result": "Le créneau est libre. Vous pouvez proposer ce rendez-vous au client."
+          }
+        ]
+      },
+      "check_availability_occupe": {
+        "results": [
+          {
+            "toolCallId": "tool-call-001",
+            "result": "Le créneau est occupé. Proposez un autre horaire au client."
+          }
+        ]
+      },
+      "log_intervention_success": {
+        "results": [
+          {
+            "toolCallId": "tool-call-002",
+            "result": "Intervention enregistrée avec succès. Le patron a été notifié par email et l'événement a été ajouté au calendrier. Vous pouvez dire au client: 'Parfait, j'ai bien noté toutes les informations. Notre équipe reviendra vers vous très rapidement.'"
+          }
+        ]
+      },
+      "check_client_status_found": {
+        "results": [
+          {
+            "toolCallId": "tool-call-004",
+            "result": "Le dossier est en cours de traitement. Type: URGENCE. Vous pouvez lui dire: 'Votre dossier est actuellement en cours de traitement. Notre équipe travaille dessus et vous recontactera bientôt.'"
+          }
+        ]
+      },
+      "check_client_status_not_found": {
+        "results": [
+          {
+            "toolCallId": "tool-call-005",
+            "result": "Aucun dossier trouvé pour ce numéro de téléphone. Il s'agit probablement d'un nouveau client."
+          }
+        ]
+      }
+    }
+  },
+  "testing_instructions": {
+    "step_by_step": [
+      "1. Activer le workflow 'ICS_Vapi_Virtual_Secretary' dans n8n",
+      "2. Copier l'URL du webhook de production (nœud 'Webhook Vapi Trigger')",
+      "3. Choisir un test payload ci-dessus",
+      "4. Envoyer le payload via curl, Postman ou Insomnia",
+      "5. Vérifier les résultats selon le test:",
+      "   - Test 1 (check_availability): Vérifier réponse JSON avec 'Le créneau est...'",
+      "   - Test 2-3-6 (log_intervention): Vérifier Google Sheets + Email reçu + Google Calendar",
+      "   - Test 4-5 (check_client_status): Vérifier réponse JSON avec statut client"
+    ],
+    "curl_template": "curl -X POST https://YOUR_N8N_URL/webhook/vapi-secretary \\\n  -H 'Content-Type: application/json' \\\n  -d '{...PAYLOAD...}'",
+    "validation_checklist": {
+      "for_all_tests": [
+        "✅ Réponse JSON reçue avec structure Vapi valide",
+        "✅ toolCallId dans la réponse correspond à celui du payload",
+        "✅ Entrée créée dans l'onglet 'Logs' de Google Sheets"
+      ],
+      "for_log_intervention": [
+        "✅ Nouvelle ligne dans Google Sheets (onglet 'Interventions')",
+        "✅ Email HTML reçu par le patron (douvemike@gmail.com)",
+        "✅ Formatage email correct (couleurs, liens cliquables)",
+        "✅ Si RDV fixé: événement créé dans Google Calendar",
+        "✅ Couleur alerte email: Rouge si rappel=Oui, Vert si rappel=Non"
+      ],
+      "for_check_availability": [
+        "✅ Recherche effectuée dans Google Calendar",
+        "✅ Réponse indique 'libre' ou 'occupé' selon le résultat"
+      ],
+      "for_check_client_status": [
+        "✅ Recherche effectuée dans Google Sheets (onglet 'Leads')",
+        "✅ Statut client correct retourné (ou 'nouveau client' si non trouvé)"
+      ]
+    }
+  },
+  "vapi_function_definitions": {
+    "description": "Définitions de fonctions à configurer dans Vapi.ai pour que l'agent vocal puisse appeler ce workflow",
+    "functions": [
+      {
+        "name": "check_availability",
+        "description": "Vérifie si un créneau horaire est disponible dans l'agenda du technicien ICS",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "description": "Date au format YYYY-MM-DD (ex: 2026-01-25)"
+            },
+            "time": {
+              "type": "string",
+              "description": "Heure au format HH:MM (ex: 14:00)"
+            }
+          },
+          "required": ["date", "time"]
+        },
+        "url": "https://YOUR_N8N_URL/webhook/vapi-secretary",
+        "method": "POST"
+      },
+      {
+        "name": "log_intervention",
+        "description": "Enregistre une nouvelle demande d'intervention et notifie le patron par email",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "nom": {
+              "type": "string",
+              "description": "Nom complet du client"
+            },
+            "telephone": {
+              "type": "string",
+              "description": "Numéro de téléphone au format +41 XX XXX XX XX"
+            },
+            "ville": {
+              "type": "string",
+              "description": "Ville du client (Corgémont, Tramelan, Courtelary, etc.)"
+            },
+            "adresse": {
+              "type": "string",
+              "description": "Adresse complète (rue + numéro)"
+            },
+            "type": {
+              "type": "string",
+              "enum": ["Urgence", "Devis", "Administratif"],
+              "description": "Type de demande"
+            },
+            "resume": {
+              "type": "string",
+              "description": "Résumé détaillé de l'appel et de la demande du client"
+            },
+            "rappel_necessaire": {
+              "type": "string",
+              "enum": ["Oui", "Non"],
+              "description": "Le patron doit-il rappeler le client ?"
+            },
+            "rdv_date": {
+              "type": "string",
+              "description": "Date du RDV si fixé (YYYY-MM-DD), optionnel"
+            },
+            "rdv_time": {
+              "type": "string",
+              "description": "Heure du RDV si fixé (HH:MM), optionnel"
+            }
+          },
+          "required": ["nom", "telephone", "ville", "adresse", "type", "resume", "rappel_necessaire"]
+        },
+        "url": "https://YOUR_N8N_URL/webhook/vapi-secretary",
+        "method": "POST"
+      },
+      {
+        "name": "check_client_status",
+        "description": "Recherche le statut d'un dossier client existant (devis, facture, intervention en cours)",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "telephone": {
+              "type": "string",
+              "description": "Numéro de téléphone du client à rechercher"
+            }
+          },
+          "required": ["telephone"]
+        },
+        "url": "https://YOUR_N8N_URL/webhook/vapi-secretary",
+        "method": "POST"
+      }
+    ],
+    "configuration_steps_in_vapi": [
+      "1. Se connecter à Vapi.ai dashboard",
+      "2. Créer ou éditer l'assistant vocal ICS",
+      "3. Section 'Functions' → Add Function",
+      "4. Pour chaque fonction ci-dessus:",
+      "   - Name: [nom de la fonction]",
+      "   - Description: [description]",
+      "   - Parameters: [copier le schéma JSON]",
+      "   - Server URL: https://YOUR_N8N_URL/webhook/vapi-secretary",
+      "   - Method: POST",
+      "5. Sauvegarder et tester l'assistant"
+    ]
+  },
+  "google_sheets_setup": {
+    "required_tabs": [
+      {
+        "name": "Interventions",
+        "columns": ["Date", "Client", "Téléphone", "Type", "Action", "Résumé"],
+        "description": "Nouvel onglet pour logger les appels Vapi (différent de 'Leads')"
+      },
+      {
+        "name": "Leads",
+        "note": "Déjà existant - utilisé par check_client_status"
+      },
+      {
+        "name": "Logs",
+        "note": "Déjà existant - utilisé pour logger tous les appels Vapi"
+      }
+    ],
+    "setup_instructions": [
+      "1. Ouvrir Google Sheets 'ICS_Leads_DB'",
+      "2. Créer un nouvel onglet nommé 'Interventions'",
+      "3. Ajouter les colonnes: Date | Client | Téléphone | Type | Action | Résumé",
+      "4. Formater la colonne 'Date' en format Date/Heure",
+      "5. Vérifier que l'onglet 'Leads' existe (pour check_client_status)",
+      "6. Copier l'ID du Google Sheet et le mettre dans le workflow n8n"
+    ]
+  },
+  "troubleshooting": {
+    "common_errors": [
+      {
+        "error": "No tool calls found in Vapi payload",
+        "cause": "Structure du payload Vapi incorrecte",
+        "solution": "Vérifier que le payload contient 'message.toolCalls[]'"
+      },
+      {
+        "error": "Cannot find sheet 'Interventions'",
+        "cause": "Onglet 'Interventions' n'existe pas dans Google Sheets",
+        "solution": "Créer l'onglet 'Interventions' avec les colonnes requises"
+      },
+      {
+        "error": "Email not sent",
+        "cause": "Credentials SMTP incorrects ou mot de passe Gmail expiré",
+        "solution": "Vérifier le credential 'ICS SMTP' dans n8n et regénérer le mot de passe d'application Gmail"
+      },
+      {
+        "error": "Calendar event not created",
+        "cause": "Credentials Google Calendar manquants ou date/heure invalide",
+        "solution": "Vérifier le credential 'ICS Google Calendar' et le format de rdv_date (YYYY-MM-DD) et rdv_time (HH:MM)"
+      }
+    ]
+  }
+}

@@ -21,16 +21,19 @@
 
 ## Architecture Overview
 
-This system implements 4 AI agents orchestrated through n8n:
+This system implements 5 AI agents orchestrated through n8n:
 
 1. **Intake & Qualification Agent** - Normalizes leads, extracts structured data, asks follow-up questions
 2. **Dispatch & Prioritization Agent** - Classifies requests, computes urgency score, routes to human
 3. **Quote Assistant Agent** - Requests photos/info, generates pre-quote summaries, schedules reminders
 4. **Review/Satisfaction Agent** (optional) - Post-completion satisfaction surveys
+5. **🎙️ Vapi Virtual Secretary** (NEW) - AI voice agent that handles phone calls, checks calendar availability, logs interventions, and sends mobile-optimized email notifications to owner
 
 **Data Store**: Google Sheets (easy setup, visual, SMB-friendly, scalable to 1000+ leads/month)
 
-**Notifications**: Telegram (primary) + Email (SMTP)
+**Notifications**: Telegram (primary) + Email HTML (mobile-optimized for Vapi notifications)
+
+**Voice Integration**: Vapi.ai - Professional French voice assistant for incoming calls
 
 **Privacy**: Swiss LPD compliant - data minimization, consent-based messaging, no sensitive data storage
 
@@ -45,7 +48,8 @@ This system implements 4 AI agents orchestrated through n8n:
 │   ├── ICS_Lead_Intake_Qualification.json      # Main intake workflow
 │   ├── ICS_Dispatch_Notify.json                # Dispatch & routing workflow
 │   ├── ICS_Quote_Assistant_Followups.json      # Quote handling + reminders
-│   └── ICS_Error_Handler_Alerts.json           # Error handling & logging
+│   ├── ICS_Error_Handler_Alerts.json           # Error handling & logging
+│   └── ICS_Vapi_Virtual_Secretary.json         # 🎙️ NEW: Vapi voice agent backend
 ├── prompts/
 │   ├── qualification_agent.md          # Qualification agent system prompt
 │   ├── dispatch_agent.md               # Dispatch agent system prompt
@@ -54,10 +58,13 @@ This system implements 4 AI agents orchestrated through n8n:
 ├── data/
 │   └── sheets_schema.md                # Google Sheets structure
 ├── test/
-│   └── test_payloads.json              # 3 realistic test scenarios
+│   ├── test_payloads.json              # 3 realistic test scenarios
+│   └── vapi_test_payloads.json         # 🎙️ Vapi webhook test payloads
 └── docs/
     ├── demo_script.md                  # 5-minute demo walkthrough
-    └── production_checklist.md         # Production readiness checklist
+    ├── production_checklist.md         # Production readiness checklist
+    ├── vapi_quick_start.md             # 🎙️ Vapi integration quick start (15 min)
+    └── vapi_gmail_configuration.md     # 🎙️ Gmail HTML email configuration guide
 ```
 
 ---
@@ -253,6 +260,71 @@ After activating the **ICS_Lead_Intake_Qualification** workflow:
 - **Owner updates status in Google Sheet**:
   - `NEW` → `IN_PROGRESS` → `COMPLETED` → `CLOSED`
 - **Owner can manually trigger quote flow** by setting status to `QUOTE`
+
+---
+
+## 🎙️ NEW: Vapi Voice Agent Integration
+
+### What is it?
+
+A professional French-speaking AI voice assistant that answers incoming calls to ICS, handles customer requests, and automatically notifies the owner with mobile-optimized emails.
+
+### Key Features
+
+1. **Phone Call Handling**:
+   - Professional French voice (Vapi.ai)
+   - Collects client info (name, phone, address, problem description)
+   - Classifies urgency (Emergency, Quote, Administrative)
+
+2. **Calendar Integration**:
+   - Checks availability in Google Calendar
+   - Books appointments automatically
+   - Syncs with owner's schedule
+
+3. **Smart Notifications**:
+   - **Mobile-first HTML emails** with color-coded urgency
+   - **One-click phone dialing** from notification
+   - Clear action required: "CALL CLIENT NOW" vs "Appointment booked, no action needed"
+
+4. **Client Status Lookup**:
+   - Searches existing leads/quotes by phone number
+   - Informs caller about their job status
+
+### Quick Start
+
+**See full guide**: `docs/vapi_quick_start.md` (15-minute setup)
+
+**Workflow**: `workflows/ICS_Vapi_Virtual_Secretary.json`
+
+**Test payloads**: `test/vapi_test_payloads.json`
+
+### Email Notification Example (Mobile)
+
+```
+┌─────────────────────────────────┐
+│   [Urgence]                     │  ← Purple header
+│   Nouvelle intervention ICS     │
+├─────────────────────────────────┤
+│ ⚠️ ACTION REQUISE               │
+│ 🔴 Rappeler le client           │  ← Red alert
+│    IMMÉDIATEMENT                │
+├─────────────────────────────────┤
+│ 👤 INFORMATIONS CLIENT          │
+│ Téléphone: +41 79 123 45 67     │  ← Clickable link
+│ Ville:     Corgémont            │
+├─────────────────────────────────┤
+│ 📝 RÉSUMÉ DE L'AGENT            │
+│ Fuite d'eau importante...       │
+└─────────────────────────────────┘
+```
+
+### Integration Points
+
+| Vapi Function | n8n Action | Result |
+|---------------|------------|--------|
+| `check_availability` | Query Google Calendar | "Slot is free/occupied" |
+| `log_intervention` | Save to Sheets + Send email + Create calendar event | Owner notified |
+| `check_client_status` | Search Sheets by phone | "Job in progress / Quote sent / New client" |
 
 ---
 
